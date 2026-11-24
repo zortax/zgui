@@ -46,6 +46,8 @@ pub struct Scrollport {
     /// How thick the overlay bars drawn over the content are: the vertical bar as the width and the
     /// horizontal bar as the height. Zero on an axis whose bar is in a gutter, or that has none.
     pub overlay: Size<DevicePx, Device>,
+    /// The device scale factor, in device pixels per CSS pixel.
+    pub scale: f32,
 }
 
 impl Scrollport {
@@ -223,6 +225,7 @@ mod tests {
             content: Size::new(DevicePx(185.0), DevicePx(400.0)),
             offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
             overlay: Size::new(DevicePx(0.0), DevicePx(0.0)),
+            scale: 1.0,
         }
     }
 
