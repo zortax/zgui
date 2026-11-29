@@ -30,7 +30,7 @@ pub type StyleBlock = ServoArc<Locked<PropertyDeclarationBlock>>;
 /// style between them, which a block per element prevents.
 ///
 /// A block in this table can be on many elements, so a write into one takes a copy first: see
-/// [`SharedBlocks::is_shared`].
+/// `SharedBlocks::is_shared`.
 #[derive(Default)]
 pub struct SharedBlocks {
     /// The block of each declaration, by property name and value text.
