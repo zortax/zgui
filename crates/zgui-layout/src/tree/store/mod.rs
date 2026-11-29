@@ -732,6 +732,7 @@ impl LayoutStore {
 
     /// Drops this frame's removed boxes and fragments and returns their slots to the allocator.
     pub fn recycle(&mut self) {
+        crate::boxtree::anonymous::forget_synthesised();
         self.boxes.recycle();
         self.fragments.recycle();
         if self.spilled.is_empty() {

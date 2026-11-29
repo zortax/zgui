@@ -25,8 +25,34 @@ use crate::tree::store::LayoutStore;
 /// recognised as the element's own: the brush slot its glyphs are drawn through is claimed against
 /// the identity of the cascade result the colour came from, so a wrapper holding an equal copy of
 /// that result would take every string in the document out of reach of the colour written for it.
+///
+/// One parent style gives one synthesised style for the length of a frame. A list of a thousand
+/// rows holds five thousand runs of text under a few parent styles, and a style of its own for
+/// each run is an allocation, a style table entry and a lowering for each of them.
 pub fn synthesised_style(parent: &ComputedStyle) -> ComputedStyle {
-    inherited_style(parent)
+    SYNTHESISED.with_borrow_mut(|kept| {
+        let address = core::ptr::from_ref(&**parent) as usize;
+        let (_, style) = kept
+            .entry(address)
+            .or_insert_with(|| (parent.clone(), inherited_style(parent)));
+        style.clone()
+    })
+}
+
+/// Drops the synthesised styles this thread kept.
+///
+/// Each entry holds its parent style, so that the address it is filed under is not used again.
+/// The frame's end drops them all: a list whose rows each hold a style of their own then leaves
+/// nothing here when it goes.
+pub(crate) fn forget_synthesised() {
+    SYNTHESISED.with_borrow_mut(rustc_hash::FxHashMap::clear);
+}
+
+thread_local! {
+    /// The synthesised style of each parent style of this frame, by the address of the parent,
+    /// with the parent itself.
+    static SYNTHESISED: core::cell::RefCell<rustc_hash::FxHashMap<usize, (ComputedStyle, ComputedStyle)>> =
+        core::cell::RefCell::default();
 }
 
 /// One child of a container, as the wrapper pass sees it.
