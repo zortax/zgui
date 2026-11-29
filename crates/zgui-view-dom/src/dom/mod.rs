@@ -303,6 +303,30 @@ impl DocumentDom {
             .expect("the document has not been poisoned")
     }
 
+    /// Runs `body` with one batch open on the document for its whole length.
+    ///
+    /// Each change a view makes is a batch of its own, and a batch that closes works out what the
+    /// change implies for style. A flush that builds a thousand rows makes tens of thousands of
+    /// changes. Inside this call each of them joins the one open batch, so that work runs once,
+    /// when `body` returns.
+    ///
+    /// A poisoned document accepts no batch, so `body` then runs without one.
+    pub fn batch<R>(&self, body: impl FnOnce() -> R) -> R {
+        let mut body = Some(body);
+        let filter = Rc::clone(&self.filter.borrow());
+        let outcome = self
+            .document
+            .borrow()
+            .edit(filter.as_ref(), |_| body.take().map(|body| body()));
+        match outcome {
+            Ok(Some(outcome)) => outcome,
+            _ => body
+                .take()
+                .map(|body| body())
+                .expect("the body ran at most once"),
+        }
+    }
+
     /// Runs `body` as a batch of changes on the document, unless the document is poisoned.
     ///
     /// For the changes a teardown makes: taking a node out and taking a listener off. A batch

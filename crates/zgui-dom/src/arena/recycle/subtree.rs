@@ -221,6 +221,11 @@ mod tests {
         // counter, one element wearing a style no rule justifies.
         let (mut document, root) = document();
         let gone = document.append(root, NodeKind::Element, ElementName::new("li"));
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(gone)
+            .set_atomic(crate::node::atomics::STYLED);
 
         document
             .edit(&EverythingMatters, |batch| {

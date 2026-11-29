@@ -92,13 +92,34 @@ impl Edit<'_> {
         let (changed, fresh) = match (&held, value) {
             (None, None) => (false, None),
             (None, Some(value)) => {
-                let mut block = PropertyDeclarationBlock::new();
-                // An empty block declares nothing, so anything that parses at all is a change.
-                match parse::set(&mut block, property, &id, value) {
-                    parse::Wrote::Rejected => return None,
-                    parse::Wrote::Unchanged | parse::Wrote::Changed => {}
+                // One declaration on an element that had none: the block is shared with each
+                // other element that states the same text, and parsed once.
+                if let Some(shared) = store.shared_blocks().get(property, value) {
+                    (true, Some(shared))
+                } else {
+                    let mut block = PropertyDeclarationBlock::new();
+                    // An empty block declares nothing, so anything that parses at all is a change.
+                    match parse::set(&mut block, property, &id, value) {
+                        parse::Wrote::Rejected => return None,
+                        parse::Wrote::Unchanged | parse::Wrote::Changed => {}
+                    }
+                    let block = wrapped(&lock, block);
+                    self.store().shared_blocks().insert(property, value, &block);
+                    (true, Some(block))
                 }
-                (true, Some(wrapped(&lock, block)))
+            }
+            (Some(block), value) if store.shared_blocks().is_shared(block) => {
+                // Other elements can hold this block, so the write goes into a copy.
+                let mut copy = block.read_with(&lock.read()).clone();
+                let changed = match value {
+                    Some(value) => match parse::set(&mut copy, property, &id, value) {
+                        parse::Wrote::Rejected => return None,
+                        parse::Wrote::Unchanged => false,
+                        parse::Wrote::Changed => true,
+                    },
+                    None => parse::remove(&mut copy, &id),
+                };
+                (changed, changed.then(|| wrapped(&lock, copy)))
             }
             (Some(block), value) => {
                 let mut guard = lock.write();

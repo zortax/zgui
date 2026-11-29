@@ -133,14 +133,22 @@ impl SnapshotStore {
 
     /// Records `index`'s interaction state, if it has no record yet.
     ///
+    /// An element with no style has nothing to invalidate: its first style comes from a full
+    /// match of what it is then. It gets no record.
+    ///
     /// # Panics
     ///
     /// Panics if `index` names no live node of `store`.
     pub(crate) fn record_state(&mut self, store: &DocumentStore, index: NodeIndex) {
+        if !store.core(index).has_atomic(atomics::STYLED) {
+            return;
+        }
         self.entry(store, index);
     }
 
     /// Records `index`'s state and, additionally, its attribute values as they are now.
+    ///
+    /// An element with no style gets no record, as for [`SnapshotStore::record_state`].
     ///
     /// The values are read at the moment of the call rather than when the record was created, which
     /// is what lets a state write earlier in the same batch take the cheap record and a class write
@@ -150,6 +158,9 @@ impl SnapshotStore {
     ///
     /// Panics if `index` names no live node of `store`.
     pub(crate) fn record_attributes(&mut self, store: &DocumentStore, index: NodeIndex) {
+        if !store.core(index).has_atomic(atomics::STYLED) {
+            return;
+        }
         let identity = self.entry(store, index);
         let attrs = collect_attributes(store, index);
         let record = self
@@ -326,6 +337,11 @@ mod tests {
     #[test]
     fn a_state_record_carries_the_elements_attributes() {
         let (document, root) = one_element();
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(root)
+            .set_atomic(crate::node::atomics::STYLED);
         document.store().core(root).set_state(ElementState::HOVER);
         let mut snapshots = SnapshotStore::new();
         snapshots.record_state(document.store(), root);
@@ -348,6 +364,11 @@ mod tests {
     #[test]
     fn widening_after_a_state_record_still_sees_the_pre_change_classes() {
         let (mut document, root) = one_element();
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(root)
+            .set_atomic(crate::node::atomics::STYLED);
         let mut snapshots = SnapshotStore::new();
         snapshots.record_state(document.store(), root);
 
@@ -372,6 +393,11 @@ mod tests {
     #[test]
     fn a_second_change_to_the_same_element_does_not_replace_the_record() {
         let (document, root) = one_element();
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(root)
+            .set_atomic(crate::node::atomics::STYLED);
         document.store().core(root).set_state(ElementState::empty());
         let mut snapshots = SnapshotStore::new();
         snapshots.record_state(document.store(), root);
@@ -393,6 +419,11 @@ mod tests {
     #[test]
     fn clearing_drops_the_records_and_the_bit_that_says_one_exists() {
         let (document, root) = one_element();
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(root)
+            .set_atomic(crate::node::atomics::STYLED);
         let mut snapshots = SnapshotStore::new();
         snapshots.record_state(document.store(), root);
         assert!(

@@ -398,7 +398,7 @@ impl Window {
         // while the frame was starting. What arrives after it owes a frame of its own.
         self.gate.requests_serviced();
         mark("f.flush");
-        let flush = zgui_reactive::flush();
+        let flush = self.dom.batch(zgui_reactive::flush);
         mark("f.commands");
         self.binding.checkpoint();
         self.carry_out_commands(timestamp);
