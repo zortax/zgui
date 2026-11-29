@@ -123,15 +123,20 @@ impl<'a, C: MeasureContent> LayoutTree<'a, C> {
         self.generation = self.store.get().generation.wrapping_add(1).max(1);
         self.store.get_mut().generation = self.generation;
         for pass in 0..crate::scroll_region::auto::MAX_PASSES {
+            zgui_profile::latency::mark("l.prepass");
             crate::intrinsic::prepass::run(self, root);
+            zgui_profile::latency::mark("l.styles");
             self.store.get_mut().ensure_engine_styles();
+            zgui_profile::latency::mark("l.schedule");
             let mut scheduler = core::mem::take(&mut self.store.get_mut().scheduler);
             scheduler.run(self, to_node_id(root), root_query_changed || pass > 0);
             self.store.get_mut().scheduler = scheduler;
             if root_query_changed || pass > 0 {
                 self.state_mut(root).cache.clear();
             }
+            zgui_profile::latency::mark("l.compute");
             cephal::compute::compute_root_layout(self, to_node_id(root), available);
+            zgui_profile::latency::mark("l.revise");
             // The second pass exists only to revise a gutter, so a document with no undecided
             // gutter in it never enters one — and asking is a test against a list rather than a
             // walk of the tree.
@@ -142,6 +147,7 @@ impl<'a, C: MeasureContent> LayoutTree<'a, C> {
                 break;
             }
         }
+        zgui_profile::latency::mark("l.kept");
         // After every pass that may probe, so the forms paint reads are on the kept lines.
         crate::inline::kept::restore(self.store.get_mut(), self.content, self.device.scale);
         if crate::invariants::enabled() {
@@ -152,6 +158,7 @@ impl<'a, C: MeasureContent> LayoutTree<'a, C> {
                 crate::inline::kept::describe(self.store.get(), &mismatched)
             );
         }
+        zgui_profile::latency::mark("l.finish");
         let touched = core::mem::take(&mut self.touched);
         let store = self.store.get_mut();
         store.touched.extend(touched);

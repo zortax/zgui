@@ -28,6 +28,7 @@ fn phase_of(stage: &str) -> usize {
         "f.restyle" | "f.restyled" | "f.brushes" | "t.reshaped" => 1,
         "d.boxes" | "f.boxes" | "b.why" => 2,
         "d.prelayout" | "f.layout" | "w.laidout" => 3,
+        stage if stage.starts_with("l.") => 3,
         "f.fragments" | "d.postlayout" => 4,
         "f.paint" | "f.painted" | "draw.in" => 5,
         "f.a11y" => 6,
@@ -69,7 +70,7 @@ pub(crate) fn split(marks: &[Recorded]) -> Split {
             split.frames += 1;
             continue;
         }
-        if !here.stage.starts_with(['f', 'd', 'b', 'w', 'p', 't']) {
+        if !here.stage.starts_with(['f', 'd', 'b', 'w', 'p', 't', 'l']) {
             continue;
         }
         let gap = next.at_ns.saturating_sub(here.at_ns);
@@ -101,4 +102,26 @@ pub(crate) fn median(mut samples: Vec<f64>) -> f64 {
     }
     samples.sort_by(f64::total_cmp);
     samples[samples.len() / 2]
+}
+
+/// Returns the time after each stage mark of one change in microseconds, in first-seen order.
+pub(crate) fn stages(marks: &[Recorded]) -> Vec<(&'static str, f64)> {
+    let mut stages: Vec<(&'static str, f64)> = Vec::new();
+    for pair in marks.windows(2) {
+        let (here, next) = (&pair[0], &pair[1]);
+        if here.stage == "f.end" {
+            continue;
+        }
+        let gap = next.at_ns.saturating_sub(here.at_ns);
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a gap of one frame, far below the 52 bits a float holds"
+        )]
+        let micros = gap as f64 / 1000.0;
+        match stages.iter_mut().find(|(stage, _)| *stage == here.stage) {
+            Some((_, total)) => *total += micros,
+            None => stages.push((here.stage, micros)),
+        }
+    }
+    stages
 }

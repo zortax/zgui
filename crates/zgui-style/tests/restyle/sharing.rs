@@ -63,23 +63,86 @@ fn style(harness: &Harness, node: NodeIndex) -> servo_arc::Arc<ComputedValues> {
         .expect("the element is styled")
 }
 
+/// Cells in one place take one style: the engine then shares between the cells below them. Cells
+/// under rows of another style take the same groups in a style of their own.
 #[test]
-fn cousins_with_equal_values_take_one_style() {
+fn cousins_with_equal_values_take_the_groups_of_one_style() {
     let (harness, cells) = list(4 * TINTS, "padding: 0 6px");
 
     for index in 0..CELLS {
         let first = style(&harness, cells[0][index]);
-        for row in &cells[1..] {
+        for (row, of_row) in cells.iter().enumerate().skip(1) {
+            let later = style(&harness, of_row[index]);
             assert!(
-                servo_arc::Arc::ptr_eq(&first, &style(&harness, row[index])),
-                "cell {index} of rows under different row styles kept a style of its own"
+                core::ptr::eq(first.get_position(), later.get_position())
+                    && core::ptr::eq(first.get_padding(), later.get_padding())
+                    && core::ptr::eq(first.get_box(), later.get_box()),
+                "cell {index} of row {row} kept groups of its own"
             );
+            if row % TINTS == 0 {
+                assert!(
+                    servo_arc::Arc::ptr_eq(&first, &later),
+                    "cell {index} of row {row}, under a row of the same style, kept a style of \
+                     its own"
+                );
+            }
         }
         assert_eq!(width(&harness, cells[3][index]), 10.0 * (index + 1) as f32);
     }
     assert!(
         !servo_arc::Arc::ptr_eq(&style(&harness, cells[0][0]), &style(&harness, cells[0][1])),
         "cells of different widths share a style"
+    );
+}
+
+/// No element is marked as reused through its rule node, so the engine shares between the
+/// children of each of them.
+#[test]
+fn rows_mounted_again_take_the_styles_of_the_rows_before_them() {
+    let (mut harness, cells) = list(2 * TINTS, "padding: 0 6px");
+    let before = style(&harness, cells[0][0]);
+    let parent = |harness: &Harness, node: NodeIndex| {
+        harness
+            .document
+            .store()
+            .core(node)
+            .parent()
+            .expect("the node has a parent")
+    };
+    let column = parent(&harness, parent(&harness, cells[0][0]));
+
+    // Two more rows of the first style, each mounted on a later frame of its own. The column is
+    // then a parent the engine walks past, so the two stand at one place of their own.
+    let mount = |harness: &mut Harness| {
+        let node = harness.append(column, "row");
+        harness.set_classes(node, &["t0"]);
+        let cell = harness.append(node, "text");
+        harness.set_classes(cell, &["c", "k0"]);
+        harness.frame();
+        (node, cell)
+    };
+    let (_, earlier) = mount(&mut harness);
+    let (node, cell) = mount(&mut harness);
+
+    assert!(
+        servo_arc::Arc::ptr_eq(&style(&harness, earlier), &style(&harness, cell)),
+        "a cell in the place of an earlier one kept a style of its own"
+    );
+    assert!(
+        core::ptr::eq(before.get_padding(), style(&harness, cell).get_padding()),
+        "a cell mounted later kept groups of its own"
+    );
+    let safe = |node: NodeIndex| {
+        harness
+            .document
+            .node(node)
+            .borrow_style_data()
+            .expect("the element is styled")
+            .safe_for_cousin_sharing()
+    };
+    assert!(
+        safe(node) && safe(cell),
+        "an element that took a kept style is marked, so nothing below it shares with a cousin"
     );
 }
 

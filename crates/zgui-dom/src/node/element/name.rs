@@ -8,7 +8,7 @@ use crate::plain_data;
 /// the engine can be handed a reference *into* the record rather than a freshly constructed atom
 /// on every selector test. Nothing above this crate ever names the type inside: callers speak
 /// [`zgui_interned::ElementName`], and the conversion happens here, once, when the node is created.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 #[repr(transparent)]
 pub struct ElementName(pub(crate) web_atoms::LocalName);
 

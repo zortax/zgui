@@ -19,6 +19,8 @@
 //! With `--rows 30` the page cells measure the fixed cost of the page, which is mostly the
 //! library components.
 //!
+//! `--stages` lists the time after each stage mark of each cell and the work counters it moved.
+//!
 //! The accessibility listener of the headless surface is off, as for an application with no
 //! accessibility client. `--a11y` turns it on. `ZGUI_STYLE_THREADS` and `ZGUI_LAYOUT_THREADS` set
 //! the width of the pools, as for each application.
@@ -67,6 +69,8 @@ struct Args {
     cycles: usize,
     /// Whether the surface has an accessibility listener.
     a11y: bool,
+    /// Whether the report lists each stage mark of each cell.
+    stages: bool,
 }
 
 impl Args {
@@ -76,6 +80,7 @@ impl Args {
             rows: 1000,
             cycles: 7,
             a11y: false,
+            stages: false,
         };
         let mut words = std::env::args().skip(1);
         while let Some(word) = words.next() {
@@ -89,6 +94,7 @@ impl Args {
                 "--rows" => args.rows = number("--rows")?,
                 "--cycles" => args.cycles = number("--cycles")?.max(1),
                 "--a11y" => args.a11y = true,
+                "--stages" => args.stages = true,
                 other => return Err(format!("unknown option `{other}`")),
             }
         }
@@ -168,19 +174,27 @@ struct Sample {
     restyled: String,
     /// What the box tree did.
     boxes: String,
+    /// The time after each stage mark.
+    stages: Vec<(&'static str, f64)>,
+    /// The work counters the change moved.
+    counters: zgui_profile::Counters,
 }
 
 /// Makes one change and returns what its frames cost.
 fn measure(harness: &mut Harness<Runtime>, change: impl FnOnce()) -> Sample {
     zgui_profile::latency::clear();
+    let before = zgui_profile::counter::snapshot();
     change();
     harness.settle(256);
+    let counters = before.delta(&zgui_profile::counter::snapshot());
     let marks = zgui_profile::latency::recent();
     rest(harness);
     Sample {
         split: phases::split(&marks),
         restyled: phases::note(&marks, "f.restyled").to_owned(),
         boxes: phases::note(&marks, "b.why").to_owned(),
+        stages: phases::stages(&marks),
+        counters,
     }
 }
 
@@ -219,7 +233,7 @@ const PAIRS: [Pair; 3] = [
 ];
 
 /// Prints the median of `samples` per phase as one table row and one machine line per phase.
-fn report(cell: &str, rows: usize, samples: &[Sample]) {
+fn report(cell: &str, rows: usize, samples: &[Sample], stages: bool) {
     let column = |index: usize| {
         phases::median(
             samples
@@ -259,6 +273,21 @@ fn report(cell: &str, rows: usize, samples: &[Sample]) {
     println!("MOUNT\t{cell}\t{rows}\tcommit_min\t{least:.1}");
     if let Some(first) = samples.first() {
         println!("NOTE\t{cell}\trestyled={}\t{}", first.restyled, first.boxes);
+        if stages {
+            println!("COUNT\t{cell}\t{:?}", first.counters);
+            for (stage, _) in &first.stages {
+                let median = phases::median(
+                    samples
+                        .iter()
+                        .filter_map(|sample| sample.stages.iter().find(|(name, _)| name == stage))
+                        .map(|(_, micros)| *micros)
+                        .collect(),
+                );
+                if median >= 50.0 {
+                    println!("STAGE\t{cell}\t{stage}\t{:.2}", median / 1000.0);
+                }
+            }
+        }
     }
 }
 
@@ -287,8 +316,8 @@ fn main() -> Result<(), String> {
             there.push(measure(&mut harness, || (pair.there)(ctx)));
             back.push(measure(&mut harness, || (pair.back)(ctx)));
         }
-        report(pair.forward, args.rows, &there);
-        report(pair.backward, args.rows, &back);
+        report(pair.forward, args.rows, &there, args.stages);
+        report(pair.backward, args.rows, &back, args.stages);
     }
     if let Some(error) = harness.app().failure().take() {
         return Err(format!("zgui runtime: {error:?}"));
