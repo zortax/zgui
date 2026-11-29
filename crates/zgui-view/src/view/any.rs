@@ -6,7 +6,6 @@ use crate::cx::BuildCx;
 use crate::dom::DomHandle;
 use crate::id::NodeId;
 use crate::view::anchor::{Anchor, AnyAnchor};
-use crate::view::hole::Hole;
 use crate::view::view::{IntoView, View};
 
 /// The erased half of a view.
@@ -94,28 +93,81 @@ impl AnyView {
 }
 
 /// What an erased view retains.
+///
+/// The content holds its own place while it has a node: a view of another type is built and put
+/// before the first node of the one it replaces. A marker is made only for content that has no
+/// node, so an element, a text or a component that renders one holds no marker.
 pub struct AnyViewState {
-    /// Where the content sits.
-    hole: Hole<Box<dyn AnyAnchor>>,
+    /// What the view built.
+    content: Box<dyn AnyAnchor>,
+    /// The place of content that has no node of its own.
+    marker: Option<NodeId>,
+    /// The parent the content is mounted under, when it is mounted.
+    parent: Option<NodeId>,
     /// Which view built it.
     view_type: TypeId,
 }
 
+impl AnyViewState {
+    /// The state of `content`, with a marker if `content` has no node.
+    fn holding(dom: &DomHandle, content: Box<dyn AnyAnchor>, view_type: TypeId) -> Self {
+        let marker = content.first_node().is_none().then(|| dom.create_marker());
+        Self {
+            content,
+            marker,
+            parent: None,
+            view_type,
+        }
+    }
+
+    /// Puts `content`, a view of another type, in the place of the content held.
+    fn replace(&mut self, dom: &DomHandle, mut content: Box<dyn AnyAnchor>, view_type: TypeId) {
+        if let Some(parent) = self.parent {
+            let place = self.content.first_node().or(self.marker);
+            if content.first_node().is_none() && self.marker.is_none() {
+                // The new content has no node to hold the place, so a marker takes it over
+                // before the old content leaves.
+                let marker = dom.create_marker();
+                dom.insert(parent, marker, place);
+                self.marker = Some(marker);
+            }
+            content.mount(dom, parent, place);
+        } else if content.first_node().is_none() && self.marker.is_none() {
+            self.marker = Some(dom.create_marker());
+        }
+        self.content.unmount(dom);
+        self.content = content;
+        self.view_type = view_type;
+    }
+}
+
 impl Anchor for AnyViewState {
     fn mount(&mut self, dom: &DomHandle, parent: NodeId, before: Option<NodeId>) {
-        self.hole.mount(dom, parent, before);
+        self.parent = Some(parent);
+        match self.marker {
+            Some(marker) => {
+                dom.insert(parent, marker, before);
+                self.content.mount(dom, parent, Some(marker));
+            }
+            None => self.content.mount(dom, parent, before),
+        }
     }
 
     fn unmount(&mut self, dom: &DomHandle) {
-        self.hole.unmount(dom);
+        self.content.unmount(dom);
+        if let Some(marker) = self.marker {
+            dom.detach(marker);
+        }
+        self.parent = None;
     }
 
     fn release(&mut self, dom: &DomHandle) {
-        self.hole.release(dom);
+        self.content.release(dom);
+        self.parent = None;
     }
 
     fn first_node(&self) -> Option<NodeId> {
-        self.hole.first_node()
+        self.content.first_node().or(self.marker)
     }
 }
 
@@ -124,23 +176,17 @@ impl View for AnyView {
 
     fn build(self, cx: &mut BuildCx<'_>) -> Self::State {
         let view_type = self.inner.view_type();
-        let mut hole = Hole::new(cx.dom());
         let built = self.inner.build_erased(cx);
-        hole.fill(cx.dom(), built);
-        AnyViewState { hole, view_type }
+        AnyViewState::holding(cx.dom(), built, view_type)
     }
 
     fn rebuild(self, state: &mut Self::State, cx: &mut BuildCx<'_>) {
         let view_type = self.inner.view_type();
-        match state.hole.content_mut() {
-            Some(existing) if state.view_type == view_type => {
-                self.inner.rebuild_erased(&mut **existing, cx);
-            }
-            _ => {
-                let built = self.inner.build_erased(cx);
-                state.hole.set(cx.dom(), Some(built));
-                state.view_type = view_type;
-            }
+        if state.view_type == view_type {
+            self.inner.rebuild_erased(&mut *state.content, cx);
+        } else {
+            let built = self.inner.build_erased(cx);
+            state.replace(cx.dom(), built, view_type);
         }
     }
 }

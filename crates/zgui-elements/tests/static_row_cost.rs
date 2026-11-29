@@ -174,14 +174,14 @@ fn a_static_row_stays_inside_its_cost_limits() {
     );
 }
 
-/// The most nodes one row makes: its 16 content nodes and 15 markers.
-const NODES: f64 = 31.0;
+/// The most nodes one row makes: its 16 content nodes and no marker.
+const NODES: f64 = 16.0;
 
 /// The most blocks one mounted row holds.
-const BLOCKS: f64 = 65.0;
+const BLOCKS: f64 = 62.0;
 
 /// The most allocations to build and mount one row.
-const BUILD_ALLOCS: f64 = 133.0;
+const BUILD_ALLOCS: f64 = 129.0;
 
 /// The most allocations to unmount and drop one row.
 const UNMOUNT_ALLOCS: f64 = 1.0;
