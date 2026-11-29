@@ -124,8 +124,10 @@ where
         scroll(node_ref = viewport, class = VirtualListStyle::CLASS, {..own}, {..attrs}, class = class) {
             box(
                 class = "zui-virtual-list__pane",
-                style:padding-top = move || window.try_get().map(|seen| px(seen.lead)),
-                style:padding-bottom = move || window.try_get().map(|seen| px(seen.trail))
+                style:padding-top = move || window.try_get().map(|seen| px(seen.lead.max(0.0))),
+                style:padding-bottom = move || window.try_get().map(|seen| px(seen.trail.max(0.0))),
+                style:margin-top = move || window.try_get().map(|seen| px(seen.lead.min(0.0))),
+                style:margin-bottom = move || window.try_get().map(|seen| px(seen.trail.min(0.0)))
             ) {
                 for index in move || window.try_get().map(|seen| seen.indices()).unwrap_or_default(),
                     key = |index: &usize| *index {

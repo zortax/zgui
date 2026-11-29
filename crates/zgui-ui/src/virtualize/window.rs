@@ -28,7 +28,8 @@
 ///
 /// The extent is capped at [`MAX_EXTENT`]. Past that the container is made exactly that tall and
 /// the scroll position maps onto the rows rather than mirroring them, so a scrollbar drag moves by
-/// many rows at once. Everything else — the keys, the built window, the row heights — is unchanged,
+/// many rows at once. The rows still move by fractions of a row, so the content does not jump from
+/// one row to the next. Everything else — the keys, the built window, the row heights — is unchanged,
 /// and [`VirtualWindow::offset_of`] is where a row sits either way.
 ///
 /// [`lead`]: VirtualWindow::lead
@@ -42,8 +43,14 @@ pub struct VirtualWindow {
     /// How many rows are built, counting from [`VirtualWindow::first`].
     pub count: usize,
     /// The height of everything before the first built row, in CSS pixels.
+    ///
+    /// Below zero near the start of a list too long for its container: the rows then begin above
+    /// the top of the extent, and a view gives the amount as a negative margin.
     pub lead: f32,
     /// The height of everything after the last built row, in CSS pixels.
+    ///
+    /// Below zero near the end of a list too long for its container, as [`VirtualWindow::lead`]
+    /// is near its start.
     pub trail: f32,
     /// How tall one row is, in CSS pixels.
     ///
@@ -51,6 +58,12 @@ pub struct VirtualWindow {
     /// out needs the same number the window was decided from — two copies of it are two numbers
     /// that disagree on the frame one of them changes.
     pub row_size: f32,
+    /// How tall the scrollport was when the window was decided, in CSS pixels.
+    ///
+    /// A list too long for its container maps the distance the port can scroll onto the distance
+    /// the rows cover, and both depend on the port. [`VirtualWindow::offset_of`] reads it to give
+    /// the same answer the window was decided from.
+    pub port: f32,
 }
 
 impl VirtualWindow {
@@ -103,13 +116,26 @@ impl VirtualWindow {
         if !self.is_compressed() {
             return index as f32 * self.row_size;
         }
-        let last = self.rows.saturating_sub(1);
-        if last == 0 {
+        let (scrolled, covered) = compressed_spans(self.rows, self.row_size, self.port);
+        if covered <= 0.0 {
             return 0.0;
         }
-        let fraction = (index.min(last) as f64) / last as f64;
-        (fraction * f64::from(MAX_EXTENT)) as f32
+        let at = (index as f64 * f64::from(self.row_size)).min(covered);
+        (at / covered * scrolled) as f32
     }
+}
+
+/// The distance the port of a compressed list can scroll, and the distance its rows cover in
+/// that scroll, both in CSS pixels.
+///
+/// The first is the capped extent less the port, and the second the height of every row less the
+/// port. One maps onto the other, so the first row is at the top of the port at one end and the
+/// last row at its bottom at the other.
+fn compressed_spans(rows: usize, row_size: f32, port: f32) -> (f64, f64) {
+    let port = f64::from(port.max(0.0));
+    let scrolled = (f64::from(MAX_EXTENT) - port).max(1.0);
+    let covered = (rows as f64 * f64::from(row_size) - port).max(0.0);
+    (scrolled, covered)
 }
 
 /// The tallest a virtualised container is ever made, in CSS pixels.
@@ -171,6 +197,7 @@ pub fn window(
             lead: 0.0,
             trail: 0.0,
             row_size: 0.0,
+            port: 0.0,
         };
     }
 
@@ -194,8 +221,12 @@ pub fn window(
     let full = rows as f64 * f64::from(row_size);
     if full > f64::from(MAX_EXTENT) {
         let extent = f64::from(MAX_EXTENT);
-        let fraction = (f64::from(offset) / extent).clamp(0.0, 1.0);
-        let anchor = ((fraction * (rows - 1) as f64) as usize).min(rows - 1);
+        // The position among the rows keeps its part of a row. A whole row alone moves the
+        // content one row at a time, which a scroll shows as steps of a row or two per frame.
+        let (scrolled, covered) = compressed_spans(rows, row_size, viewport);
+        let position = (f64::from(offset) / scrolled).clamp(0.0, 1.0) * covered;
+        let anchor = ((position / f64::from(row_size)) as usize).min(rows - 1);
+        let within = (position - anchor as f64 * f64::from(row_size)).max(0.0);
 
         let first = anchor.saturating_sub(overscan);
         let end = anchor
@@ -204,18 +235,20 @@ pub fn window(
             .min(rows);
         let count = end - first;
 
-        // The built rows sit under the port: the anchor is `overscan` rows into them, and the port
-        // begins at the offset.
+        // The built rows sit under the port: the anchor row begins `within` above the offset, and
+        // the rows of slack come before it. Near either end of the list the rows have to sit
+        // outside the extent to be there, so the lead or the trail is then below zero.
         let body = count as f64 * f64::from(row_size);
-        let room = (extent - body).max(0.0);
-        let lead = (f64::from(offset) - overscan as f64 * f64::from(row_size)).clamp(0.0, room);
+        let before = (anchor - first) as f64 * f64::from(row_size);
+        let lead = f64::from(offset) - before - within;
         return VirtualWindow {
             rows,
             first,
             count,
             lead: lead as f32,
-            trail: (extent - body - lead).max(0.0) as f32,
+            trail: (extent - body - lead) as f32,
             row_size,
+            port: viewport,
         };
     }
 
@@ -240,6 +273,7 @@ pub fn window(
         lead: first as f32 * row_size,
         trail: (rows - end) as f32 * row_size,
         row_size,
+        port: viewport,
     }
 }
 
@@ -318,6 +352,67 @@ mod tests {
         assert!(past.count > 0);
     }
 
+    #[test]
+    fn a_compressed_list_moves_by_parts_of_a_row() {
+        // A million rows of 52 px, as the benchmark list holds them.
+        let rows = 1_000_000;
+        let row_size = 52.0;
+        let port = 736.0;
+        // Where the first built row begins, measured from the top of the port.
+        let top = |offset: f32| {
+            let seen = window(rows, row_size, port, offset, 4);
+            assert!(seen.is_compressed());
+            (seen.first, seen.lead - offset)
+        };
+        let mut steps = 0;
+        let mut offset = 0.0_f32;
+        let (mut first, mut at) = top(offset);
+        for _ in 0..400 {
+            offset += 0.25;
+            let (next_first, next_at) = top(offset);
+            // A change of window carries the rows a whole number of rows; apart from that, the
+            // content moves up by a part of a row for each quarter pixel of the bar.
+            let carried = (next_first - first) as f32 * row_size;
+            let moved = at - (next_at - carried);
+            assert!(
+                (0.0..row_size / 4.0).contains(&moved),
+                "the content moved {moved} px for a quarter pixel of scroll"
+            );
+            steps += usize::from(moved > 0.0);
+            (first, at) = (next_first, next_at);
+        }
+        assert!(
+            steps > 300,
+            "the content stood still for most of the scroll: {steps} steps"
+        );
+    }
+
+    #[test]
+    fn a_compressed_list_ends_with_its_last_row_at_the_bottom_of_the_port() {
+        let rows = 1_000_000;
+        let row_size = 52.0;
+        let port = 736.0;
+        let end = window(rows, row_size, port, super::MAX_EXTENT - port, 4);
+        assert_eq!(
+            end.end(),
+            rows,
+            "the last row is built at the end of the scroll"
+        );
+        let bottom = end.lead + end.count as f32 * row_size;
+        assert!(
+            (bottom - super::MAX_EXTENT).abs() < 1.0,
+            "the last row ends at {bottom}, away from the bottom of the extent"
+        );
+        // The place of a row is the scroll offset that puts it at the top of the port.
+        let middle = 437_219;
+        let seen = window(rows, row_size, port, end.offset_of(middle), 4);
+        let top = seen.lead + (middle - seen.first) as f32 * row_size - end.offset_of(middle);
+        assert!(
+            seen.contains(middle) && top.abs() < 1.0,
+            "row {middle} is {top} px from the top"
+        );
+    }
+
     /// Three point two gigabytes of hex, sixteen bytes to a row: what broke before the cap.
     const HUGE: usize = 3_221_225_472 / 16;
 
@@ -366,11 +461,11 @@ mod tests {
         assert!(!ordinary.is_compressed());
         assert_eq!(ordinary.offset_of(500), 10_000.0);
 
-        // A compressed one answers where the row falls in the extent instead, and the two ends
-        // are the two ends.
+        // A compressed one answers where the port scrolls to instead, and the two ends are the
+        // two ends: the last row is reached at the farthest the port can scroll.
         let huge = window(HUGE, 22.0, 700.0, 0.0, 6);
         assert_eq!(huge.offset_of(0), 0.0);
-        assert!((huge.offset_of(HUGE - 1) - super::MAX_EXTENT).abs() < 1.0);
+        assert!((huge.offset_of(HUGE - 1) - (super::MAX_EXTENT - 700.0)).abs() < 1.0);
         assert!(huge.offset_of(HUGE / 2) > 0.0);
     }
 
