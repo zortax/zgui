@@ -215,6 +215,11 @@ impl<S: Anchor> Anchor for ScopedState<S> {
         self.owner.cleanup();
     }
 
+    fn release(&mut self, dom: &DomHandle) {
+        self.inner.release(dom);
+        self.owner.cleanup();
+    }
+
     fn first_node(&self) -> Option<NodeId> {
         // The open marker when there is one: it is placed before anything the body built and stays
         // put across a rebuild, which makes it a steadier answer than the body's own first node —

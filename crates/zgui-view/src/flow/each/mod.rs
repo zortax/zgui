@@ -181,6 +181,20 @@ impl<K: Eq + Hash + Clone + 'static> Anchor for EachState<K> {
         self.owner.cleanup();
     }
 
+    fn release(&mut self, dom: &DomHandle) {
+        self.effect = None;
+        {
+            let mut rows = self.rows.borrow_mut();
+            for item in &mut rows.items {
+                item.state.release(dom);
+            }
+            rows.items.clear();
+            rows.generations.dispose();
+            rows.parent = None;
+        }
+        self.owner.cleanup();
+    }
+
     fn first_node(&self) -> Option<NodeId> {
         let rows = self.rows.borrow();
         rows.items

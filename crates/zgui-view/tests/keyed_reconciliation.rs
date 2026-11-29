@@ -237,8 +237,8 @@ fn a_row_that_did_not_move_keeps_its_node() {
     assert_eq!(backend.text_content(root), "0123");
     assert_eq!(
         backend.node_count(),
-        before + 2,
-        "one row is one marker plus one text node"
+        before + 1,
+        "one row is one text node, which holds its own place"
     );
     window.unmount();
 }

@@ -55,15 +55,28 @@ impl Pending {
         let root = document.document_index();
         let mut visited = 0;
         let mut found = Vec::new();
+        // The walk retires each mark it meets. Once the whole tree is owed, a node's name adds
+        // nothing, so the walk keeps none: a frame that mounts ten thousand nodes then pays for
+        // the retiring alone.
+        let mut everything = self.everything;
+        let room = BEFORE_A_FULL_REBUILD_IS_CHEAPER.saturating_sub(self.nodes.len());
         zgui_dom::dirty::walk::walk(
             document.store_mut(),
             root,
             Dirty::A11Y,
             &mut |store, index| {
                 visited += 1;
+                if everything {
+                    return;
+                }
                 found.push(store.key_of(index));
+                everything = found.len() > room;
             },
         );
+        if everything {
+            self.demand_everything();
+            return visited;
+        }
         for key in found {
             self.mark(key);
         }

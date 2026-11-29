@@ -116,6 +116,7 @@ pub fn rebuild_in(
     // than beside the side tables' own frame boundary because the side tables begin their frame at
     // emit time, which is after this walk has already released and re-established.
     tables.spatial.recycle();
+    hit.expect_births(store.take_born() as usize);
     // The poison offset is a whole number, so rounding against it rounds as at the origin.
     let poison = zgui_scene::spatial::poison::origin();
     let seed = crate::round::snap::seed(store, root);

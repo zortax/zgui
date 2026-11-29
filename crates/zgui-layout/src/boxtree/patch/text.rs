@@ -157,7 +157,7 @@ fn rewrite(
 ) -> bool {
     let text = zgui_dom::text::node::text_of(document.store(), index).unwrap_or_default();
     let source = document.store().key_of(index);
-    let boxes = store.boxes_of(source).to_vec();
+    let boxes = store.boxes_of(source);
     // A text node generates a box once it holds a string, and the empty string is a string, so a
     // node that was emptied keeps its box. A node with no box is either one that held nothing at
     // all or one inside a subtree that generates nothing. Its container decides which.
@@ -167,6 +167,15 @@ fn rewrite(
         }
         return true;
     }
+    // A text node built in this frame is marked, and its box already holds its characters. The
+    // comparison comes first, so such a node costs no copy.
+    if boxes.iter().all(|&key| {
+        let node = store.node(key);
+        node.kind == BoxKind::TextRun && node.text.as_deref() == Some(text)
+    }) {
+        return true;
+    }
+    let boxes = boxes.to_vec();
     let text: Box<str> = text.into();
     for key in boxes {
         if store.node(key).kind != BoxKind::TextRun {

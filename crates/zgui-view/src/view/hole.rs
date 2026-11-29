@@ -92,6 +92,13 @@ impl<S: Anchor> Anchor for Hole<S> {
         self.parent = None;
     }
 
+    fn release(&mut self, dom: &DomHandle) {
+        if let Some(content) = self.content.as_mut() {
+            content.release(dom);
+        }
+        self.parent = None;
+    }
+
     fn first_node(&self) -> Option<NodeId> {
         self.content
             .as_ref()

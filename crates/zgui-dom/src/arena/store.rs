@@ -66,6 +66,8 @@ pub struct DocumentStore {
     dirty_overflow: std::sync::Mutex<FxHashMap<NodeIndex, FxHashSet<NodeIndex>>>,
     /// How many nodes were dropped since the store was made.
     dropped: u64,
+    /// The one-declaration blocks that elements share.
+    shared_blocks: crate::side::inline_style::SharedBlocks,
 }
 
 const _: () = crate::assert_sync::<DocumentStore>();
@@ -111,7 +113,13 @@ impl DocumentStore {
             host: HostSeams::new(),
             dirty_overflow: std::sync::Mutex::new(FxHashMap::default()),
             dropped: 0,
+            shared_blocks: crate::side::inline_style::SharedBlocks::default(),
         }
+    }
+
+    /// The one-declaration blocks that elements share.
+    pub(crate) fn shared_blocks(&mut self) -> &mut crate::side::inline_style::SharedBlocks {
+        &mut self.shared_blocks
     }
 
     /// The overflow sets of the dirty-child records, locked.

@@ -185,6 +185,11 @@ mod tests {
     #[test]
     fn writing_a_state_bit_that_is_already_set_does_nothing_at_all() {
         let (document, root) = one();
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(root)
+            .set_atomic(crate::node::atomics::STYLED);
         document
             .edit(&EverythingMatters, |edit| {
                 edit.set_state(root, UiState::HOVER, true);

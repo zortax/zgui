@@ -16,15 +16,31 @@
 //! changes identities and nothing else. Equal groups paint, lay out and inherit the same, so every
 //! key that is read from group identities stays a proof of equality.
 //!
-//! # A style given whole marks the element
+//! # A style is given whole to one place
 //!
 //! The engine shares a style between cousins when their parents hold one style, on the guarantee
-//! that every class up both parent chains is the same. A primary style that the table gives whole
-//! can be held by parents whose classes differ. Such an element is marked as reused through its
-//! rule node, as the engine marks its own lookup by rule node, and the engine then shares no style
-//! between cousins under it. A `display: contents` element is never given a style whole: its
-//! children take their layout parent from further up, and the engine's lookup by rule node reads
-//! only the parent style.
+//! that every class up both parent chains is the same. Two elements that hold one primary style
+//! must thus be in the same place: the same parent style, name, classes, identifier and state.
+//!
+//! The table keeps that guarantee. Each style it gives whole is filed under the place of the
+//! element that took it, and a later element takes it whole only from the same place. An element
+//! in another place, whose style has the same values, takes the kept groups in a style of its
+//! own. No element is marked, so the engine shares between the cousins under each of them. Rows
+//! that are mounted again find the styles of the rows before them, with the same identities, and
+//! each key that is read from a style identity then finds what it filed.
+//!
+//! A parent the engine walked past without a restyle does not speak for its classes through its
+//! style. A place under such a parent names the parent element, so only the children of that one
+//! element share.
+//!
+//! A parent with a style of its own, which stands at no place, is held by no later parent. A
+//! style filed under it is never found again, so its children file none: each takes the kept
+//! groups in a style of its own, and a list of rows that each hold their own style leaves nothing
+//! in the table when it goes.
+//!
+//! A `display: contents` element is never given a style from the table: its children take their
+//! layout parent from further up, and the engine's lookup by rule node reads only the parent
+//! style.
 //!
 //! # The text group keeps its identity
 //!
@@ -36,6 +52,7 @@
 //! takes the kept style whole only when the text group is already the same allocation, and a new
 //! style made of the kept groups and its own text group otherwise.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use rustc_hash::FxHashMap;
@@ -72,7 +89,7 @@ struct Kept {
 /// What an element took from a kept style.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Took {
-    /// The kept style itself.
+    /// The kept style itself, which the caller gives on in a style of its own.
     Whole,
     /// A new style made of the kept groups and the element's own text group.
     Groups,
@@ -124,6 +141,90 @@ impl Kept {
     }
 }
 
+/// Where an element stands, as far as a selector can tell two elements apart from above.
+///
+/// Two elements in one place match each rule of their descendants alike, apart from the rules the
+/// engine checks again for each element.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Place {
+    /// The rule chain the element's style was cascaded from.
+    rules: StrongRuleNode,
+    /// The parent, by style or by element.
+    parent: Above,
+    /// The element's local name.
+    name: zgui_dom::node::element::ElementName,
+    /// The element's namespace.
+    namespace: zgui_interned::NamespaceId,
+    /// The element's classes. Equal class lists of one document have one span.
+    classes: zgui_dom::node::element::ClassSpan,
+    /// The element's identifier.
+    id: Option<zgui_interned::Ident>,
+    /// The element's interaction state.
+    state: u64,
+}
+
+/// What stands above a place.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Above {
+    /// Each parent that holds the primary style at this address, where the engine shares between
+    /// the children of such parents. [`Placed`] holds that style, so the address names it while
+    /// the entry stands.
+    Style(usize),
+    /// One parent element. The engine walked past it without a restyle, so its style does not
+    /// speak for its classes, and only its own children share.
+    Element(zgui_dom::NodeKey),
+    /// Nothing: the element has no styled parent.
+    Root,
+}
+
+/// The styles given whole, by place.
+#[derive(Default)]
+struct Places {
+    /// The style at each place.
+    by_place: FxHashMap<Place, Placed>,
+    /// The addresses of the styles in `by_place`. Each is held there, so no address is used
+    /// again while it is listed.
+    styles: rustc_hash::FxHashSet<usize>,
+}
+
+impl Places {
+    /// Files `entry` at `place`.
+    fn insert(&mut self, place: Place, entry: Placed) {
+        self.styles.insert(address(&entry.style));
+        if let Some(previous) = self.by_place.insert(place, entry) {
+            // One place holds one style and one style stands at one place.
+            self.styles.remove(&address(&previous.style));
+        }
+    }
+
+    /// Keeps the entries `keep` accepts.
+    fn retain(&mut self, mut keep: impl FnMut(&Placed) -> bool) {
+        let styles = &mut self.styles;
+        self.by_place.retain(|_, entry| {
+            let kept = keep(entry);
+            if !kept {
+                styles.remove(&address(&entry.style));
+            }
+            kept
+        });
+    }
+}
+
+/// The address of `style`, which names it while something holds it.
+fn address(style: &ComputedValues) -> usize {
+    core::ptr::from_ref(style) as usize
+}
+
+/// The style given whole at one place.
+struct Placed {
+    /// The style.
+    style: ServoArc<ComputedValues>,
+    /// The parent style the place names by address, held so that address is not used again.
+    _parent: Option<ServoArc<ComputedValues>>,
+    /// The sweep count at the last use.
+    used: u32,
+}
+
 /// The kept styles, one table per worker so that no two workers wait on the same lock.
 ///
 /// A style one worker keeps is not found by another. A traversal that splits a list across
@@ -131,6 +232,11 @@ impl Kept {
 pub(crate) struct SharedStyles {
     /// The tables, one per worker index the pool can produce plus one for the calling thread.
     workers: Vec<Mutex<Kept>>,
+    /// The style given whole at each place. One table for all workers, so a row that is mounted
+    /// again finds its style whichever worker cascades it.
+    placed: Mutex<Places>,
+    /// How many sweeps ran.
+    sweeps: AtomicU32,
     /// How many styles were kept after the last sweep.
     swept_to: usize,
 }
@@ -141,6 +247,8 @@ impl Default for SharedStyles {
             workers: (0..=MAX_STYLE_THREADS)
                 .map(|_| Mutex::new(Kept::default()))
                 .collect(),
+            placed: Mutex::new(Places::default()),
+            sweeps: AtomicU32::new(0),
             swept_to: 0,
         }
     }
@@ -180,14 +288,14 @@ impl SharedStyles {
         let mut replaced = 0;
 
         let primary = &mut styles.primary;
-        if !primary.reused_via_rule_node
-            && !primary.style().get_box().clone_display().is_contents()
-            && let Some((style, took)) = self.kept(&mut kept).share(&primary.style.0, true)
+        if !primary.reused_via_rule_node && !primary.style().get_box().clone_display().is_contents()
         {
-            primary.style.0 = style;
-            // The cousin-sharing guarantee, as the module documentation describes.
-            primary.reused_via_rule_node = took == Took::Whole;
-            replaced += 1;
+            replaced += match Standing::of(element, &primary.style.0) {
+                Standing::Placed(place, parent) => {
+                    self.share_placed(place, parent, primary, &mut kept)
+                }
+                Standing::Alone => self.share_groups(primary, &mut kept),
+            };
         }
 
         for index in 0..EAGER_PSEUDO_COUNT {
@@ -203,6 +311,72 @@ impl SharedStyles {
             }
         }
         replaced
+    }
+
+    /// Gives `primary` the style filed at `place`, or files a style there, and returns how many
+    /// styles it replaced.
+    fn share_placed<'s>(
+        &'s self,
+        place: Place,
+        parent: Option<ServoArc<ComputedValues>>,
+        primary: &mut style::style_resolver::PrimaryStyle,
+        kept: &mut Option<MutexGuard<'s, Kept>>,
+    ) -> usize {
+        let sweeps = self.sweeps.load(Ordering::Relaxed);
+        let mut placed = self.placed.lock().unwrap_or_else(|held| held.into_inner());
+        if let Above::Style(parent) = place.parent
+            && !placed.styles.contains(&parent)
+        {
+            // The parent holds a style of its own, which no later parent holds again. A style
+            // filed under it is never found, so none is filed.
+            drop(placed);
+            return self.share_groups(primary, kept);
+        }
+        // The values are compared too. The place and the parent style decide the cascade, and a
+        // difference here is then a value this key does not read.
+        if let Some(entry) = placed.by_place.get_mut(&place)
+            && same_values(&entry.style, &primary.style.0)
+        {
+            entry.used = sweeps;
+            if ServoArc::ptr_eq(&entry.style, &primary.style.0) {
+                return 0;
+            }
+            primary.style.0 = ServoArc::clone(&entry.style);
+            return 1;
+        }
+        let replaced = self.share_groups(primary, kept);
+        placed.insert(
+            place,
+            Placed {
+                style: ServoArc::clone(&primary.style.0),
+                _parent: parent,
+                used: sweeps,
+            },
+        );
+        replaced
+    }
+
+    /// Gives `primary` the groups of a kept style equal to it in a style of its own, and returns
+    /// how many styles it replaced.
+    ///
+    /// The kept style itself can stand at another place, so it is never given whole here.
+    fn share_groups<'s>(
+        &'s self,
+        primary: &mut style::style_resolver::PrimaryStyle,
+        kept: &mut Option<MutexGuard<'s, Kept>>,
+    ) -> usize {
+        match self.kept(kept).share(&primary.style.0, true) {
+            Some((found, Took::Whole)) => {
+                let text = found.clone_inherited_text();
+                primary.style.0 = with_text(&found, text);
+                1
+            }
+            Some((made, Took::Groups)) => {
+                primary.style.0 = made;
+                1
+            }
+            None => 0,
+        }
     }
 
     /// The table of the calling worker, locked on first use.
@@ -224,10 +398,20 @@ impl SharedStyles {
             .iter_mut()
             .map(|kept| kept.get_mut().unwrap_or_else(|held| held.into_inner()).len)
             .sum();
-        if len < SWEEP_FLOOR.max(self.swept_to * 2) {
+        let placed = self
+            .placed
+            .get_mut()
+            .unwrap_or_else(|held| held.into_inner());
+        if len + placed.by_place.len() < SWEEP_FLOOR.max(self.swept_to * 2) {
             return;
         }
-        let mut left = 0;
+        // A place that no element used since the last sweep goes first, so the styles that only
+        // it held are then unique. A place in use by elements that stay mounted goes too: the
+        // next element there files a style of its own.
+        let sweeps = self.sweeps.get_mut();
+        placed.retain(|entry| entry.used == *sweeps);
+        *sweeps = sweeps.wrapping_add(1);
+        let mut left = placed.by_place.len();
         for kept in &mut self.workers {
             let kept = kept.get_mut().unwrap_or_else(|held| held.into_inner());
             kept.by_rules.retain(|_, chain| {
@@ -254,7 +438,52 @@ impl SharedStyles {
         for kept in &mut self.workers {
             *kept.get_mut().unwrap_or_else(|held| held.into_inner()) = Kept::default();
         }
+        *self
+            .placed
+            .get_mut()
+            .unwrap_or_else(|held| held.into_inner()) = Places::default();
         self.swept_to = 0;
+    }
+}
+
+/// How an element stands towards the places.
+enum Standing {
+    /// At a place, with the parent style the place names by address.
+    Placed(Place, Option<ServoArc<ComputedValues>>),
+    /// With a style that has no rule chain to file it under.
+    Alone,
+}
+
+impl Standing {
+    /// How `element`, with the fresh primary style `style`, stands.
+    fn of(element: Node<'_>, style: &ServoArc<ComputedValues>) -> Self {
+        let Some(rules) = style.rules.as_ref() else {
+            return Self::Alone;
+        };
+        let parent = element.inheritance_parent();
+        let data = parent.as_ref().and_then(|parent| parent.borrow_data());
+        let (above, held) = match (&parent, &data) {
+            (Some(parent), Some(data)) => match data.styles.get_primary() {
+                Some(parent_style) if data.safe_for_cousin_sharing() => {
+                    let held = ServoArc::clone(parent_style);
+                    (Above::Style(address(&held)), Some(held))
+                }
+                Some(_) => (Above::Element(parent.record().key()), None),
+                None => (Above::Root, None),
+            },
+            _ => (Above::Root, None),
+        };
+        let record = element.record();
+        let place = Place {
+            rules: rules.clone(),
+            parent: above,
+            name: record.local_name().clone(),
+            namespace: record.namespace_id(),
+            classes: record.class_span(),
+            id: record.id_attr(),
+            state: record.state().bits(),
+        };
+        Self::Placed(place, held)
     }
 }
 

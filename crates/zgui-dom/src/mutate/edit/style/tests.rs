@@ -131,3 +131,94 @@ fn writing_the_same_declaration_twice_asks_the_engine_for_nothing_the_second_tim
         "removing a declaration that was never there is not a change"
     );
 }
+
+/// The address of the block `node` carries, if it carries one.
+fn block_address(document: &Document, node: NodeIndex) -> Option<usize> {
+    let key = document.store().key_of(node);
+    document
+        .store()
+        .columns()
+        .inline_style
+        .get(key)
+        .and_then(Option::as_ref)
+        .map(|block| core::ptr::from_ref(&**block) as usize)
+}
+
+#[test]
+fn two_elements_that_state_one_declaration_share_its_block() {
+    let (mut document, root) = one();
+    let other = document.append(root, NodeKind::Element, ElementName::new("row"));
+    document
+        .edit(&EverythingMatters, |edit| {
+            assert!(edit.set_style_property(root, "width", Some("37%")));
+            assert!(edit.set_style_property(other, "width", Some("37%")));
+        })
+        .expect("not poisoned");
+    assert!(block_address(&document, root).is_some());
+    assert_eq!(
+        block_address(&document, root),
+        block_address(&document, other),
+        "the style engine shares a style between elements that hold one block"
+    );
+}
+
+#[test]
+fn a_write_into_a_shared_block_changes_one_element() {
+    let (mut document, root) = one();
+    let other = document.append(root, NodeKind::Element, ElementName::new("row"));
+    document
+        .edit(&EverythingMatters, |edit| {
+            edit.set_style_property(root, "width", Some("37%"));
+            edit.set_style_property(other, "width", Some("37%"));
+            // A second declaration, a changed value and a removal: each goes into a copy.
+            edit.set_style_property(root, "color", Some("red"));
+        })
+        .expect("not poisoned");
+    assert_eq!(declarations(&document, root), 2);
+    assert_eq!(
+        declarations(&document, other),
+        1,
+        "the other element kept its block"
+    );
+    assert_ne!(
+        block_address(&document, root),
+        block_address(&document, other)
+    );
+
+    let third = document.append(root, NodeKind::Element, ElementName::new("row"));
+    document
+        .edit(&EverythingMatters, |edit| {
+            edit.set_style_property(third, "width", Some("37%"));
+            edit.set_style_property(third, "width", None);
+        })
+        .expect("not poisoned");
+    assert_eq!(declarations(&document, third), 0);
+    assert_eq!(
+        declarations(&document, other),
+        1,
+        "a removal left the shared block whole"
+    );
+}
+
+#[test]
+fn restating_a_shared_declaration_is_no_change() {
+    let (mut document, root) = one();
+    let other = document.append(root, NodeKind::Element, ElementName::new("row"));
+    document
+        .edit(&EverythingMatters, |edit| {
+            edit.set_style_property(root, "width", Some("37%"));
+            edit.set_style_property(other, "width", Some("37%"));
+        })
+        .expect("not poisoned");
+    let before = block_address(&document, root);
+    document
+        .edit(&EverythingMatters, |edit| {
+            edit.set_style_property(root, "width", Some("37%"));
+        })
+        .expect("not poisoned");
+    assert_eq!(
+        block_address(&document, root),
+        before,
+        "no copy for a write that changes nothing"
+    );
+}

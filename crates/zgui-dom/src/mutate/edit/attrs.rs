@@ -196,6 +196,11 @@ mod tests {
     #[test]
     fn a_class_a_selector_does_name_takes_the_full_path() {
         let (document, root) = one();
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(root)
+            .set_atomic(crate::node::atomics::STYLED);
         document
             .edit(&OnlyHot, |edit| edit.add_class(root, ClassName::new("hot")))
             .expect("not poisoned");
@@ -214,6 +219,11 @@ mod tests {
     #[test]
     fn removing_a_class_a_selector_names_takes_the_full_path_too() {
         let (mut document, root) = one();
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(root)
+            .set_atomic(crate::node::atomics::STYLED);
         document.set_classes(root, &[ClassName::new("hot"), ClassName::new("v2")]);
         document
             .edit(&OnlyHot, |edit| {
@@ -254,6 +264,11 @@ mod tests {
     #[test]
     fn the_default_filter_proves_nothing_irrelevant_so_every_change_is_recorded() {
         let (document, root) = one();
+        // A record is taken of a styled element alone.
+        document
+            .store()
+            .core(root)
+            .set_atomic(crate::node::atomics::STYLED);
         document
             .edit(&EverythingMatters, |edit| {
                 edit.add_class(root, ClassName::new("v2"));

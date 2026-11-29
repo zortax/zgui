@@ -54,6 +54,10 @@ impl<L: Anchor, R: Anchor> Anchor for EitherState<L, R> {
         self.hole_mut().unmount(dom);
     }
 
+    fn release(&mut self, dom: &DomHandle) {
+        self.hole_mut().release(dom);
+    }
+
     fn first_node(&self) -> Option<NodeId> {
         match self {
             Self::Left(hole) => hole.first_node(),

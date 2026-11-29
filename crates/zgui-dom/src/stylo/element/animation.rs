@@ -49,9 +49,17 @@ impl Node<'_> {
     }
 
     /// Whether anything at all is animating on this element.
+    ///
+    /// The style engine asks this for each candidate it tests for style sharing, so a list of a
+    /// thousand rows asks it tens of thousands of times in one restyle. The set is read once, and
+    /// a document in which nothing animates answers without a lookup.
     pub fn has_engine_animations(self, context: &SharedStyleContext) -> bool {
-        self.has_engine_css_animations(context, None)
-            || self.has_engine_css_transitions(context, None)
+        let sets = context.animations.sets.read();
+        if sets.is_empty() {
+            return false;
+        }
+        sets.get(&self.animation_key(None))
+            .is_some_and(|set| set.has_active_animation() || set.has_active_transition())
     }
 
     /// Whether a CSS animation is running on this element or one of its pseudo-elements.

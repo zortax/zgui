@@ -398,7 +398,7 @@ impl Window {
         // while the frame was starting. What arrives after it owes a frame of its own.
         self.gate.requests_serviced();
         mark("f.flush");
-        let flush = zgui_reactive::flush();
+        let flush = self.dom.batch(zgui_reactive::flush);
         mark("f.commands");
         self.binding.checkpoint();
         self.carry_out_commands(timestamp);
@@ -1408,13 +1408,16 @@ impl Window {
             // for them one at a time. On a frame with nothing dirty the walk exits at the clean
             // root; a window without a pool never enters it.
             if let Some(pool) = &self.layout_pool {
+                zgui_profile::latency::mark("l.collect");
                 let jobs = {
                     let mut tree = LayoutTree::new(&mut layout, &mut self.text, device);
                     zgui_layout::text::preshape::collect(&mut tree)
                 };
+                zgui_profile::latency::mark("l.preshape");
                 if !jobs.is_empty() {
                     self.text.pre_shape_paragraphs(&jobs.contents(), pool);
                 }
+                zgui_profile::latency::mark("l.enter");
             }
             let mut tree = LayoutTree::new(&mut layout, &mut self.text, device);
             if let Some(custom) = self.custom_layout.as_deref() {
