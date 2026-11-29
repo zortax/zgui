@@ -52,6 +52,8 @@ impl Anchor for TextState {
         dom.detach(self.node);
     }
 
+    fn release(&mut self, _dom: &DomHandle) {}
+
     fn first_node(&self) -> Option<NodeId> {
         Some(self.node)
     }

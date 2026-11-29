@@ -145,12 +145,19 @@ impl Anchor for ElementState {
     /// ordinary case — a list that moves a row unmounts and mounts it again, and a row that came
     /// back deaf would be a row whose buttons had stopped working. What the node holds when it is
     /// gone for good goes with the node.
+    ///
+    /// The children sit under this element and leave with it, so each of them runs its cleanups
+    /// and detaches nothing.
     fn unmount(&mut self, dom: &DomHandle) {
+        self.release(dom);
+        dom.detach(self.node);
+    }
+
+    fn release(&mut self, dom: &DomHandle) {
         for child in &mut self.children {
-            child.unmount(dom);
+            child.release(dom);
         }
         self.bindings.clear();
-        dom.detach(self.node);
     }
 
     fn first_node(&self) -> Option<NodeId> {

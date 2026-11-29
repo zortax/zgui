@@ -191,6 +191,19 @@ impl<S: Anchor> Anchor for ReactiveState<S> {
         self.owner.cleanup();
     }
 
+    fn release(&mut self, dom: &DomHandle) {
+        self.updater = None;
+        match &self.content {
+            Content::Hole(hole) => hole.borrow_mut().release(dom),
+            Content::InPlace(content) => {
+                if let Some(content) = content.borrow_mut().as_mut() {
+                    content.release(dom);
+                }
+            }
+        }
+        self.owner.cleanup();
+    }
+
     fn first_node(&self) -> Option<NodeId> {
         match &self.content {
             Content::Hole(hole) => hole.borrow().first_node(),

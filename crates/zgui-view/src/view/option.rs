@@ -22,6 +22,10 @@ impl<S: Anchor> Anchor for OptionState<S> {
         self.0.unmount(dom);
     }
 
+    fn release(&mut self, dom: &crate::dom::DomHandle) {
+        self.0.release(dom);
+    }
+
     fn first_node(&self) -> Option<crate::id::NodeId> {
         self.0.first_node()
     }

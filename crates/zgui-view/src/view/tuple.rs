@@ -31,6 +31,11 @@ macro_rules! tuple_view {
                 $( $name.unmount(dom); )+
             }
 
+            fn release(&mut self, dom: &DomHandle) {
+                let ($($name,)+) = self;
+                $( $name.release(dom); )+
+            }
+
             fn first_node(&self) -> Option<NodeId> {
                 let ($($name,)+) = self;
                 let mut first = None;

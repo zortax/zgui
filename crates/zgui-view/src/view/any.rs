@@ -110,6 +110,10 @@ impl Anchor for AnyViewState {
         self.hole.unmount(dom);
     }
 
+    fn release(&mut self, dom: &DomHandle) {
+        self.hole.release(dom);
+    }
+
     fn first_node(&self) -> Option<NodeId> {
         self.hole.first_node()
     }

@@ -151,6 +151,12 @@ impl<K: 'static> Anchor for Branch<K> {
         self.owner.cleanup();
     }
 
+    fn release(&mut self, dom: &DomHandle) {
+        self.effect = None;
+        self.hole.borrow_mut().release(dom);
+        self.owner.cleanup();
+    }
+
     fn first_node(&self) -> Option<NodeId> {
         self.hole.borrow().first_node()
     }

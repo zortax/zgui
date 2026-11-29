@@ -41,6 +41,13 @@ impl<S: Anchor> Anchor for ListState<S> {
         self.parent = None;
     }
 
+    fn release(&mut self, dom: &DomHandle) {
+        for item in &mut self.items {
+            item.release(dom);
+        }
+        self.parent = None;
+    }
+
     fn first_node(&self) -> Option<NodeId> {
         self.items
             .iter()

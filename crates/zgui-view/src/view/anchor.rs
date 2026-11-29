@@ -25,6 +25,16 @@ pub trait Anchor: 'static {
     /// Detaches this view's nodes and runs its cleanups, before returning.
     fn unmount(&mut self, dom: &DomHandle);
 
+    /// Runs this view's cleanups when an element above it takes its own node out.
+    ///
+    /// The nodes of this view sit under that element and go with it, so a view that only holds
+    /// nodes under its parent detaches none of them here. A page of ten thousand nodes then
+    /// leaves the tree as one removal. The default detaches as [`Anchor::unmount`] does, which is
+    /// correct for each view and required for a view whose nodes sit elsewhere, such as a portal.
+    fn release(&mut self, dom: &DomHandle) {
+        self.unmount(dom);
+    }
+
     /// The first node this view contributes, which a sibling uses as its insertion point.
     ///
     /// `None` only for a view that contributes no node at all.
@@ -53,6 +63,10 @@ impl Anchor for Box<dyn AnyAnchor> {
 
     fn unmount(&mut self, dom: &DomHandle) {
         (**self).unmount(dom);
+    }
+
+    fn release(&mut self, dom: &DomHandle) {
+        (**self).release(dom);
     }
 
     fn first_node(&self) -> Option<NodeId> {
