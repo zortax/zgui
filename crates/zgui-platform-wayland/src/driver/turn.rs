@@ -346,6 +346,11 @@ impl<A: AppHandler> WaylandApp<A> {
             Parked::Never => Some(Duration::ZERO),
             _ => None,
         };
+        if timeout.is_none() {
+            // A park with no deadline is the idle moment after a burst of frames. The trace is
+            // written here, so a process that is killed while idle leaves a complete trace.
+            zgui_profile::latency::flush();
+        }
         if let Err(error) = self.events.dispatch(timeout, &mut self.state) {
             return Err(stopped(self.state.explain(&error)));
         }
