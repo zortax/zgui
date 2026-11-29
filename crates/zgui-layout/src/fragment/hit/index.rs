@@ -322,6 +322,17 @@ impl HitIndex {
         }
     }
 
+    /// Tells the index that about `births` new pieces arrive in the pass that starts now.
+    ///
+    /// A page that mounts writes more entries than the churn limit allows, so the pass ends in a
+    /// rebuild. Told so before the first write, the index places none of them one at a time: each
+    /// placement before the limit is crossed is work the rebuild does again.
+    pub fn expect_births(&mut self, births: usize) {
+        if !self.entries.is_empty() && births > self.entries.len() / CHURN_FRACTION {
+            self.owed_rebuild = true;
+        }
+    }
+
     /// Whether the index has been touched enough that rebuilding it is the cheaper option.
     pub fn should_rebuild(&self) -> bool {
         self.owed_rebuild

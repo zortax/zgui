@@ -163,6 +163,8 @@ pub struct LayoutStore {
     /// Without this the names of deleted boxes are never given back, and the dense buffer they are
     /// the index of grows for the life of the process.
     retired_boxes: Vec<BoxKey>,
+    /// How many boxes were added since the fragment pass last asked.
+    born: u32,
     /// Every fragment whose filter chain reads pixels outside every rectangle it writes.
     ///
     /// Sparse: empty in almost every document, a handful of entries in one with a blurred dialog
@@ -257,6 +259,7 @@ impl LayoutStore {
             retired: Vec::new(),
             retired_paint: Vec::new(),
             retired_boxes: Vec::new(),
+            born: 0,
             read_extents: Vec::new(),
             flattenings: 0,
             laid_out: None,
@@ -300,6 +303,13 @@ impl LayoutStore {
         self.root = Some(key);
     }
 
+    /// How many boxes were added since the last call, which then starts again from zero.
+    ///
+    /// The fragment pass reads it to tell the hit index how many pieces are about to arrive.
+    pub fn take_born(&mut self) -> u32 {
+        core::mem::take(&mut self.born)
+    }
+
     /// Adds a box, and gives it an empty result to be laid out into.
     pub fn insert(&mut self, node: BoxNode) -> BoxKey {
         self.insert_with_content(node, BoxContent::default())
@@ -319,6 +329,7 @@ impl LayoutStore {
             crate::node::kind::PaintedContent::Box
         };
         let key = named(self.boxes.insert(node));
+        self.born = self.born.saturating_add(1);
         let slot = self.styles.intern(&style);
         self.style_slots.replace(key, Some(slot));
         self.layout.replace(key, Some(BoxLayout::default()));
