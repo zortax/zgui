@@ -1,0 +1,13 @@
+[package]
+name = "zgui-dylib"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+zgui-geom = { path = "../zgui-geom", version = "0.1.0" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zgui-platform-winit = { path = "../zgui-platform-winit", version = "0.1.0" }
