@@ -5598,6 +5598,7 @@ dependencies = [
  "zgui-bits",
  "zgui-canvas",
  "zgui-custom",
+ "zgui-dylib",
  "zgui-elements",
  "zgui-geom",
  "zgui-layout",
@@ -5856,6 +5857,36 @@ version = "0.1.0"
 dependencies = [
  "bindgen",
  "rustix 1.1.4",
+]
+
+[[package]]
+name = "zgui-dylib"
+version = "0.1.0"
+dependencies = [
+ "zgui-atlas",
+ "zgui-bits",
+ "zgui-canvas",
+ "zgui-custom",
+ "zgui-elements",
+ "zgui-geom",
+ "zgui-layout",
+ "zgui-platform",
+ "zgui-platform-wayland",
+ "zgui-platform-web",
+ "zgui-platform-winit",
+ "zgui-reactive",
+ "zgui-render",
+ "zgui-render-vector-vello",
+ "zgui-render-wgpu",
+ "zgui-runtime",
+ "zgui-scene",
+ "zgui-shader",
+ "zgui-text",
+ "zgui-text-parley",
+ "zgui-tokio",
+ "zgui-view",
+ "zgui-vocab",
+ "zgui-wgpu",
 ]
 
 [[package]]

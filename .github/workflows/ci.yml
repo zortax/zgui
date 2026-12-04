@@ -46,7 +46,7 @@ jobs:
       - name: Record clean debug build time
         run: |
           start=$(date +%s)
-          cargo build --workspace
+          cargo build --workspace --exclude zgui-dylib
           echo "clean debug build: $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
       # The console stack is experimental and only the `tty` example reaches it through
       # `zgui-console`. No other step turns on the feature that builds it.
@@ -84,9 +84,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The wall-clock budgets run in `cargo xtask ci`, behind a feature this job leaves off.
       - name: Build
-        run: cargo build --workspace --release
+        run: cargo build --workspace --release --exclude zgui-dylib
       - name: Test
-        run: cargo test --workspace --release
+        run: cargo test --workspace --release --exclude zgui-dylib
       - name: Report disk and memory
         if: always()
         run: |
