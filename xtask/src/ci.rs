@@ -29,11 +29,41 @@ pub(crate) fn run(root: &Path, hosted: bool) -> Result<()> {
     step("cargo clippy (both profiles)");
     lint::run(root)?;
 
+    // The shared library of the `dynamic_linking` feature is left out of the workspace builds: it
+    // is a second link of the whole framework, and the step after the tests builds it on purpose.
     step("cargo build");
-    process::run(root, &cargo, &["build", "--workspace"], &[])?;
+    process::run(
+        root,
+        &cargo,
+        &["build", "--workspace", "--exclude", "zgui-dylib"],
+        &[],
+    )?;
 
     step("cargo test");
-    process::run(root, &cargo, &["test", "--workspace"], &[])?;
+    process::run(
+        root,
+        &cargo,
+        &["test", "--workspace", "--exclude", "zgui-dylib"],
+        &[],
+    )?;
+
+    // The facade's own tests, with the framework linked as one shared library. They run headless
+    // and cross the library boundary through thread-local state and type identity, which a second
+    // copy of a crate would break.
+    step("cargo test --features dynamic_linking");
+    process::run(
+        root,
+        &cargo,
+        &[
+            "test",
+            "-p",
+            "zgui",
+            "--features",
+            "dynamic_linking",
+            "--tests",
+        ],
+        &[],
+    )?;
 
     // Named rather than left inside the step above, which already runs it. Several hundred views
     // live in rustdoc fences and nothing else compiles one, so the population deserves a line in
