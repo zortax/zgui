@@ -90,6 +90,7 @@ impl Windows {
             on_close_request,
             hidden,
             popup_parent,
+            parent,
         } = options;
         if let Some(callback) = on_close_request {
             close.borrow_mut().insert(callback);
@@ -108,7 +109,8 @@ impl Windows {
                 .with_close_callbacks(close)
                 .with_handle(handle.clone())
                 .with_hidden(hidden)
-                .with_popup_parent(popup_parent),
+                .with_popup_parent(popup_parent)
+                .with_parent(parent),
         );
         handle
     }

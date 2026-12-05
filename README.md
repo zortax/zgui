@@ -442,6 +442,33 @@ patched copy, add this to your application's `Cargo.toml`:
 fontique = { git = "https://github.com/zortax/zgui", tag = "v0.1.0" }
 ```
 
+### Faster development builds
+
+Linking an application against zgui takes time, and an unoptimised build of the framework runs
+slowly. For development, build the dependencies with optimisations and link zgui as a shared
+library. Add this to your application's `Cargo.toml`:
+
+```toml
+[profile.dev.package."*"]
+opt-level = 3
+```
+
+Then turn on the `dynamic_linking` feature when you build:
+
+```console
+cargo run --features zgui/dynamic_linking
+```
+
+The framework then compiles once into one shared library, and a change to the application relinks
+only the application. Use the feature for development only:
+
+- The program needs the shared library and the Rust standard library on the loader path when it
+  starts. `cargo run` and `cargo test` set that path; a program started another way does not find
+  them.
+- A browser build ignores the feature.
+- It is tested on Linux. On Windows, a shared library of this size can go above the limit of
+  exported symbols.
+
 To run the examples, clone the repository. Some examples to try:
 
 ```console
@@ -450,6 +477,8 @@ cargo run -p zgui-examples --example todo
 cargo run -p zgui-examples --example vector
 cargo run -p zgui-examples --example surface
 ```
+
+Add `--features zgui/dynamic_linking` to any of these to link the framework as a shared library.
 
 The same examples run in a browser, on WebGPU or WebGL 2:
 

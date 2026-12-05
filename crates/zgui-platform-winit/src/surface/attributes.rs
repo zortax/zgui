@@ -87,6 +87,40 @@ fn title_bar(window: WindowAttributes, decorations: Decorations) -> WindowAttrib
     window
 }
 
+/// Makes the window belong to the window `owner`, where the platform has such a relation.
+///
+/// On Windows the window becomes an owned window: it stays above its owner, hides when the owner is
+/// minimised and is destroyed with it.
+#[cfg(target_os = "windows")]
+pub(crate) fn owned_by(
+    window: WindowAttributes,
+    owner: Option<&winit::window::Window>,
+) -> WindowAttributes {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use winit::platform::windows::WindowAttributesExtWindows;
+
+    let handle = owner
+        .and_then(|owner| owner.window_handle().ok())
+        .map(|handle| handle.as_raw());
+    match handle {
+        Some(RawWindowHandle::Win32(handle)) => window.with_owner_window(handle.hwnd.get()),
+        _ => window,
+    }
+}
+
+/// The same, on a platform where winit offers no such relation.
+///
+/// winit sets no transient parent on X11 and Wayland, and its macOS child window moves with its
+/// parent, so the window opens on its own.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn owned_by(
+    window: WindowAttributes,
+    owner: Option<&winit::window::Window>,
+) -> WindowAttributes {
+    let _ = owner;
+    window
+}
+
 /// How a window that opens full screen should take the screen.
 ///
 /// Taking it exclusively needs a video mode to take it in, and a mode belongs to the monitor the

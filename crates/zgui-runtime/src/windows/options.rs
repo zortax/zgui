@@ -30,6 +30,8 @@ pub struct WindowOptions {
     pub(crate) hidden: bool,
     /// The window a pop-up is placed against.
     pub(crate) popup_parent: Option<WindowId>,
+    /// The window an ordinary window belongs to.
+    pub(crate) parent: Option<WindowId>,
 }
 
 impl WindowOptions {
@@ -41,6 +43,7 @@ impl WindowOptions {
             on_close_request: None,
             hidden: false,
             popup_parent: None,
+            parent: None,
         }
     }
 
@@ -110,6 +113,33 @@ impl WindowOptions {
     /// pop-over is opened hidden and shown on demand, so showing it costs one frame.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.hidden = !visible;
+        self
+    }
+
+    /// The window this one belongs to, such as the main window of a dialog or a tool window.
+    ///
+    /// The desktop keeps the window above `parent`, and a tiling desktop floats it. What happens to
+    /// it when `parent` closes, hides or is minimised is the desktop's decision.
+    ///
+    /// The parent is read when the window opens, so a handle that is still pending can be a
+    /// parent. A parent that has closed by then, or one that is not an ordinary window, gives the
+    /// window no parent. A Wayland compositor is told when the window is shown, and ignores a
+    /// parent that is hidden then.
+    ///
+    /// Wayland and Windows carry this out. Elsewhere it does nothing.
+    pub fn with_parent(mut self, parent: &WindowHandle) -> Self {
+        self.parent = Some(parent.id());
+        self
+    }
+
+    /// Whether the window is a modal dialog of its parent.
+    ///
+    /// A hint to the desktop, which can then keep the user from using the parent until this window
+    /// closes. The application still decides what input its parent takes. Read only with
+    /// [`WindowOptions::with_parent`]. Where the desktop takes no such hint this does nothing:
+    /// Wayland compositors that offer `xdg-dialog-v1` take it.
+    pub fn with_modal(mut self, modal: bool) -> Self {
+        self.attributes.modal = modal;
         self
     }
 
@@ -270,6 +300,20 @@ mod tests {
         );
         assert_eq!(options.attributes().decorations, Decorations::None);
         assert_eq!(options.attributes().title.as_str(), "osd");
+    }
+
+    #[test]
+    fn a_window_belongs_to_no_other_and_is_not_modal_until_it_asks() {
+        let options = WindowOptions::new("dialog");
+        assert_eq!(options.parent, None);
+        assert_eq!(options.attributes().parent, None);
+        assert!(!options.attributes().modal);
+        assert!(
+            WindowOptions::new("dialog")
+                .with_modal(true)
+                .attributes()
+                .modal
+        );
     }
 
     #[test]

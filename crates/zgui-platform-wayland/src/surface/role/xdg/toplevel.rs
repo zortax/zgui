@@ -6,12 +6,16 @@ use smithay_client_toolkit::reexports::client::{Connection, Dispatch, Proxy, Que
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1::{
     self, Mode, ZxdgToplevelDecorationV1,
 };
+use wayland_protocols::xdg::dialog::v1::client::xdg_dialog_v1::XdgDialogV1;
 use wayland_protocols::xdg::shell::client::xdg_surface::{self, XdgSurface};
 use wayland_protocols::xdg::shell::client::xdg_toplevel::{self, ResizeEdge, XdgToplevel};
 use zgui_geom::{Css, CssPx, Size};
 use zgui_platform::{DecorationSource, Decorations, SurfaceId};
 
+use std::sync::{Mutex, Weak};
+
 use crate::driver::WaylandState;
+use crate::surface::WaylandSurface;
 use crate::surface::role::xdg::XdgShell;
 use crate::surface::role::xdg::configure::Pending;
 
@@ -26,6 +30,20 @@ pub struct Toplevel {
     toplevel: XdgToplevel,
     /// The frame the compositor draws, where it is willing to.
     decoration: Option<ZxdgToplevelDecorationV1>,
+    /// The window this one belongs to, until the shell is told.
+    owner: Mutex<Option<Owner>>,
+    /// What marks the window as a dialog of its parent, for a window with a parent on a
+    /// compositor that offers it.
+    dialog: Mutex<Option<XdgDialogV1>>,
+}
+
+/// The window a window belongs to, kept until the window is shown.
+#[derive(Debug)]
+struct Owner {
+    /// The parent window.
+    parent: Weak<WaylandSurface>,
+    /// Whether the window is a modal dialog of the parent.
+    modal: bool,
 }
 
 impl Toplevel {
@@ -53,7 +71,57 @@ impl Toplevel {
             xdg,
             toplevel,
             decoration,
+            owner: Mutex::new(None),
+            dialog: Mutex::new(None),
         }
+    }
+
+    /// Makes the window belong to `parent`, and a modal dialog of it when `modal` is set.
+    ///
+    /// The shell is told when the window is shown, by [`Toplevel::claim_parent`].
+    pub fn belong_to(&mut self, parent: Weak<WaylandSurface>, modal: bool) {
+        *self.owner.get_mut().expect("the owner is not poisoned") = Some(Owner { parent, modal });
+    }
+
+    /// Tells the shell which window this one belongs to, on the commit that shows it.
+    ///
+    /// The compositor keeps the window above its parent, and a tiling compositor floats it. Where
+    /// the compositor offers `xdg-dialog-v1`, the window is also marked as a dialog, which is what
+    /// carries the modal hint.
+    ///
+    /// The shell takes a parent that is not on the screen as no parent, and a tiling compositor
+    /// decides whether to float a window when it is first shown. So this waits for the commit
+    /// that shows the window: a parent opened in the same turn has shown its first frame by then.
+    /// A parent that is still hidden is asked about again when the window is next shown. A parent
+    /// that has gone gives no parent.
+    pub fn claim_parent(&self, shell: &XdgShell, qh: &QueueHandle<WaylandState>, id: SurfaceId) {
+        let mut owner = self.owner.lock().expect("the owner is not poisoned");
+        let Some(wanted) = owner.as_ref() else {
+            return;
+        };
+        let Some(parent) = wanted.parent.upgrade() else {
+            *owner = None;
+            return;
+        };
+        if !parent.shared().shown {
+            return;
+        }
+        let Some(window) = parent.role().window() else {
+            *owner = None;
+            return;
+        };
+        self.toplevel.set_parent(Some(window.xdg_toplevel()));
+        let mut dialog = self.dialog.lock().expect("the dialog is not poisoned");
+        if dialog.is_none()
+            && let Some(manager) = shell.dialogs()
+        {
+            let made = manager.get_xdg_dialog(&self.toplevel, qh, id);
+            if wanted.modal {
+                made.set_modal();
+            }
+            *dialog = Some(made);
+        }
+        *owner = None;
     }
 
     /// The surface underneath.
@@ -158,8 +226,11 @@ impl Drop for Toplevel {
     /// Takes the objects down innermost first.
     ///
     /// Order is not a preference: a role object outliving the shell object it was made from is a
-    /// protocol error rather than a leak, and so is a decoration outliving its role.
+    /// protocol error rather than a leak, and so is a decoration or a dialog outliving its role.
     fn drop(&mut self) {
+        if let Some(dialog) = self.dialog.get_mut().ok().and_then(Option::take) {
+            dialog.destroy();
+        }
         if let Some(decoration) = &self.decoration {
             decoration.destroy();
         }
@@ -271,5 +342,18 @@ impl Dispatch<ZxdgToplevelDecorationV1, SurfaceId> for WaylandState {
         {
             state.decorated_by(*id, source(mode));
         }
+    }
+}
+
+impl Dispatch<XdgDialogV1, SurfaceId> for WaylandState {
+    fn event(
+        _state: &mut Self,
+        _dialog: &XdgDialogV1,
+        _event: <XdgDialogV1 as Proxy>::Event,
+        _id: &SurfaceId,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        // The dialog object has no events.
     }
 }

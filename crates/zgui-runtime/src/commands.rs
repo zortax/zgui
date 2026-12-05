@@ -62,6 +62,9 @@ pub struct WindowSpec {
     pub(crate) hidden: bool,
     /// The window a pop-up is placed against, resolved to its surface when the pop-up opens.
     pub(crate) popup_parent: Option<WindowToken>,
+    /// The window an ordinary window belongs to, resolved to its surface each time the window
+    /// opens.
+    pub(crate) parent: Option<WindowToken>,
 }
 
 impl WindowSpec {
@@ -75,6 +78,7 @@ impl WindowSpec {
             handle: None,
             hidden: false,
             popup_parent: None,
+            parent: None,
         }
     }
 
@@ -93,6 +97,12 @@ impl WindowSpec {
     /// The same, as a pop-up placed against the window `parent`.
     pub(crate) fn with_popup_parent(mut self, parent: Option<WindowToken>) -> Self {
         self.popup_parent = parent;
+        self
+    }
+
+    /// The same, as a window that belongs to the window `parent`.
+    pub(crate) fn with_parent(mut self, parent: Option<WindowToken>) -> Self {
+        self.parent = parent;
         self
     }
 

@@ -867,6 +867,14 @@ impl Runtime {
                 })?;
             crate::windows::popup::set_parent(&mut self.live[index].spec.attributes, surface);
         }
+        // Resolved on every open, because a window opened again after a resume has a parent with
+        // a new surface, and a parent that has closed means no parent.
+        let parent = self.live[index]
+            .spec
+            .parent
+            .and_then(|parent| self.live_index(parent))
+            .and_then(|parent| self.live[parent].surface);
+        self.live[index].spec.attributes.parent = parent;
         let surface = cx.create_surface(&self.live[index].spec.attributes)?;
         let scale = surface.scale_factor();
         let size = first_extent(surface.size(), self.live[index].spec.attributes.size, scale);

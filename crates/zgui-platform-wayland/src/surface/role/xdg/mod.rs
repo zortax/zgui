@@ -25,6 +25,7 @@ use smithay_client_toolkit::globals::GlobalData;
 use smithay_client_toolkit::reexports::client::globals::GlobalList;
 use smithay_client_toolkit::reexports::client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1;
+use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
 use wayland_protocols::xdg::shell::client::xdg_wm_base::{self, XdgWmBase};
 
 use crate::driver::WaylandState;
@@ -43,6 +44,8 @@ pub struct XdgShell {
     base: XdgWmBase,
     /// Who draws the frame, where the compositor is willing to.
     decorations: Option<ZxdgDecorationManagerV1>,
+    /// What marks a window as a dialog of its parent, where the compositor offers it.
+    dialogs: Option<XdgWmDialogV1>,
 }
 
 impl XdgShell {
@@ -60,6 +63,7 @@ impl XdgShell {
         Ok(Self {
             base,
             decorations: globals.bind(qh, 1..=1, GlobalData).ok(),
+            dialogs: globals.bind(qh, 1..=1, GlobalData).ok(),
         })
     }
 
@@ -71,6 +75,11 @@ impl XdgShell {
     /// The decoration manager, where the compositor offers one.
     pub const fn decorations(&self) -> Option<&ZxdgDecorationManagerV1> {
         self.decorations.as_ref()
+    }
+
+    /// The dialog manager, where the compositor offers one.
+    pub const fn dialogs(&self) -> Option<&XdgWmDialogV1> {
+        self.dialogs.as_ref()
     }
 
     /// Whether the compositor will draw window frames itself.
@@ -107,6 +116,19 @@ impl Dispatch<ZxdgDecorationManagerV1, GlobalData> for WaylandState {
         _state: &mut Self,
         _manager: &ZxdgDecorationManagerV1,
         _event: <ZxdgDecorationManagerV1 as Proxy>::Event,
+        _data: &GlobalData,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        // A factory, which says nothing.
+    }
+}
+
+impl Dispatch<XdgWmDialogV1, GlobalData> for WaylandState {
+    fn event(
+        _state: &mut Self,
+        _manager: &XdgWmDialogV1,
+        _event: <XdgWmDialogV1 as Proxy>::Event,
         _data: &GlobalData,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
