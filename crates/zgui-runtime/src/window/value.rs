@@ -15,27 +15,43 @@
 //! Both go down the ordinary capture, target and bubble path, so a wrapper that listens on an
 //! ancestor hears a field's value change without the field knowing the wrapper is there.
 
-use core::ops::Range;
-
 use zgui_dom::NodeKey;
 use zgui_vocab::{Payload, SharedString, Timestamp, ValueChange, ValueEvent};
 
+use crate::editing::Edited;
 use crate::window::Window;
 
 impl Window {
-    /// Announces that an edit changed an element's value.
+    /// Announces that an edit changed an element's value, if it did.
     ///
-    /// `selection` is where the caret or the selection ended up, when the edit moved it; the
+    /// The selection is where the caret or the selection ended up, when the edit moved it; the
     /// caret at the end of the new text otherwise, which is where an edit that reported no
-    /// movement has left it.
-    pub(crate) fn report_input(
-        &mut self,
-        node: NodeKey,
-        value: String,
-        selection: Option<Range<usize>>,
-        timestamp: Timestamp,
-    ) {
-        self.report_value(node, value, selection, ValueChange::Input, timestamp);
+    /// movement has left it. The event also carries the edit's cause, its range and whether an
+    /// input method is composing.
+    pub(crate) fn report_input(&mut self, node: NodeKey, edited: Edited, timestamp: Timestamp) {
+        let Some(value) = edited.value else {
+            return;
+        };
+        let value = SharedString::from(value);
+        // Clamped, because the range travels with the value and a listener slices one with the
+        // other: an offset past the end is a panic in a handler that did nothing wrong.
+        let end = value.len();
+        let selection = edited
+            .selection
+            .map(|range| {
+                let start = range.start.min(end);
+                start..range.end.clamp(start, end)
+            })
+            .unwrap_or(end..end);
+        let event = ValueEvent {
+            value,
+            selection,
+            kind: ValueChange::Input,
+            cause: edited.cause,
+            change: edited.change,
+            composing: edited.composing,
+        };
+        self.report_value(node, event, timestamp);
     }
 
     /// Announces that the user has settled on an element's value, if they changed it at all.
@@ -47,34 +63,14 @@ impl Window {
         let Some(value) = self.editors.settle(node) else {
             return;
         };
-        self.report_value(node, value, None, ValueChange::Committed, timestamp);
+        let event = ValueEvent::new(value, ValueChange::Committed);
+        self.report_value(node, event, timestamp);
     }
 
     /// Dispatches one value event at an element.
-    fn report_value(
-        &mut self,
-        node: NodeKey,
-        value: String,
-        selection: Option<Range<usize>>,
-        kind: ValueChange,
-        timestamp: Timestamp,
-    ) {
-        let value = SharedString::from(value);
-        // Clamped, because the range travels with the value and a listener slices one with the
-        // other: an offset past the end is a panic in a handler that did nothing wrong.
-        let end = value.len();
-        let selection = selection
-            .map(|range| {
-                let start = range.start.min(end);
-                start..range.end.clamp(start, end)
-            })
-            .unwrap_or(end..end);
-        let payload = Payload::Value(ValueEvent {
-            value,
-            selection,
-            kind,
-        });
-        self.dispatch_synthetic(node, kind.event_kind(), payload, timestamp);
+    fn report_value(&mut self, node: NodeKey, event: ValueEvent, timestamp: Timestamp) {
+        let kind = event.kind.event_kind();
+        self.dispatch_synthetic(node, kind, Payload::Value(event), timestamp);
     }
 }
 

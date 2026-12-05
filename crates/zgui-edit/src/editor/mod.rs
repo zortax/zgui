@@ -5,14 +5,14 @@ pub mod keys;
 
 use core::ops::Range;
 
-use zgui_vocab::{ImeEvent, KeyEvent, Modifiers};
+use zgui_vocab::{Deletion, EditCause, ImeEvent, Insertion, KeyEvent, Modifiers, TextChange};
 
 pub use crate::editor::command::{Command, Response};
 
 use crate::history::{EditKind, Entry, History};
 use crate::ime::Composition;
 use crate::select::{Granularity, Motion, Selection, grapheme, motion, word};
-use crate::text::EditText;
+use crate::text::{EditText, Splice};
 
 /// One editable field or document.
 ///
@@ -225,13 +225,15 @@ impl Editor {
     /// assert_eq!(editor.text(), "world", "an undo across a load is not an undo of it");
     /// ```
     pub fn load(&mut self, text: &str) -> Response {
-        let splice = self.text.replace(0..self.text.len(), text);
+        let (splice, change) = self.splice(0..self.text.len(), text);
         self.put(Selection::caret(0));
         self.history.clear();
         self.composing = None;
         Response {
             handled: true,
             splice: Some(splice),
+            cause: Some(EditCause::Set),
+            change: Some(change),
             selection: Some(self.selection),
             ..Response::default()
         }
@@ -240,7 +242,9 @@ impl Editor {
     /// Does one thing to the text.
     pub fn apply(&mut self, command: Command) -> Response {
         match command {
-            Command::Insert(text) => self.replace_selection(&text, EditKind::Insert),
+            Command::Insert(text) => {
+                self.replace_selection(&text, EditKind::Insert, EditCause::Insert(Insertion::Typed))
+            }
             Command::DeleteBackwards(granularity) => self.delete(granularity, false),
             Command::DeleteForwards(granularity) => self.delete(granularity, true),
             Command::Move(motion) => self.move_caret(motion),
@@ -272,7 +276,7 @@ impl Editor {
             Command::Cut => {
                 let clipboard = self.exportable_text();
                 let mut response = if clipboard.is_some() {
-                    self.replace_selection("", EditKind::Replace)
+                    self.replace_selection("", EditKind::Replace, EditCause::Delete(Deletion::Cut))
                 } else {
                     Response::handled()
                 };
@@ -287,7 +291,11 @@ impl Editor {
                 paste: true,
                 ..Response::default()
             },
-            Command::Paste(text) => self.replace_selection(&text, EditKind::Replace),
+            Command::Paste(text) => self.replace_selection(
+                &text,
+                EditKind::Replace,
+                EditCause::Insert(Insertion::Paste),
+            ),
         }
     }
 
@@ -394,20 +402,26 @@ impl Editor {
     }
 
     /// Replaces what is selected, recording one change.
-    fn replace_selection(&mut self, with: &str, kind: EditKind) -> Response {
+    fn replace_selection(&mut self, with: &str, kind: EditKind, cause: EditCause) -> Response {
         let range = self.selection.range();
-        self.replace(range, with, kind)
+        self.replace(range, with, kind, cause)
     }
 
     /// Replaces a range, recording one change and putting the caret after it.
-    fn replace(&mut self, range: Range<usize>, with: &str, kind: EditKind) -> Response {
+    fn replace(
+        &mut self,
+        range: Range<usize>,
+        with: &str,
+        kind: EditKind,
+        cause: EditCause,
+    ) -> Response {
         let before = self.selection;
         let removed = self.text.slice(range.clone());
         if removed.is_empty() && with.is_empty() {
             return Response::handled();
         }
         let start = self.text.clamp(range.start);
-        let splice = self.text.replace(range.clone(), with);
+        let (splice, change) = self.splice(range, with);
         let after = self.put(Selection::caret(start + with.len()));
         self.history.record(Entry {
             range: start..start + removed.len(),
@@ -420,15 +434,30 @@ impl Editor {
         Response {
             handled: true,
             splice: Some(splice),
+            cause: Some(cause),
+            change: Some(change),
             selection: Some(after),
             ..Response::default()
         }
     }
 
+    /// Replaces a range of the text and gives the change.
+    fn splice(&mut self, range: Range<usize>, with: &str) -> (Splice, TextChange) {
+        let start = self.text.clamp(range.start);
+        let end = self.text.clamp(range.end.max(start));
+        let splice = self.text.replace(start..end, with);
+        (splice, TextChange::new(start, end - start, with.len()))
+    }
+
     /// Removes the selection, or one unit beside the caret.
     fn delete(&mut self, granularity: Granularity, forwards: bool) -> Response {
+        let cause = EditCause::Delete(if forwards {
+            Deletion::Forward
+        } else {
+            Deletion::Backward
+        });
         if !self.selection.is_caret() {
-            return self.replace_selection("", EditKind::Replace);
+            return self.replace_selection("", EditKind::Replace, cause);
         }
         let granularity = self.reach(granularity);
         let content = self.text.text();
@@ -463,7 +492,7 @@ impl Editor {
         } else {
             EditKind::DeleteBackwards
         };
-        self.replace(at.min(other)..at.max(other), "", kind)
+        self.replace(at.min(other)..at.max(other), "", kind, cause)
     }
 
     /// Moves the caret.
@@ -490,11 +519,13 @@ impl Editor {
         let Some(entry) = self.history.undo() else {
             return Response::handled();
         };
-        let splice = self.text.replace(entry.inserted_range(), &entry.removed);
+        let (splice, change) = self.splice(entry.inserted_range(), &entry.removed);
         let selection = self.put(entry.before);
         Response {
             handled: true,
             splice: Some(splice),
+            cause: Some(EditCause::Undo),
+            change: Some(change),
             selection: Some(selection),
             ..Response::default()
         }
@@ -505,11 +536,13 @@ impl Editor {
         let Some(entry) = self.history.redo() else {
             return Response::handled();
         };
-        let splice = self.text.replace(entry.range.clone(), &entry.inserted);
+        let (splice, change) = self.splice(entry.range.clone(), &entry.inserted);
         let selection = self.put(entry.after);
         Response {
             handled: true,
             splice: Some(splice),
+            cause: Some(EditCause::Redo),
+            change: Some(change),
             selection: Some(selection),
             ..Response::default()
         }
@@ -527,7 +560,7 @@ impl Editor {
             self.history.seal();
             Composition::started(self.text.clamp(range.start), replaced, self.selection)
         });
-        let splice = self.text.replace(composition.range.clone(), text);
+        let (splice, change) = self.splice(composition.range.clone(), text);
         let range = composition.range.start..composition.range.start + text.len();
         let composition = Composition {
             range,
@@ -541,6 +574,8 @@ impl Editor {
         Response {
             handled: true,
             splice: Some(splice),
+            cause: Some(EditCause::Insert(Insertion::Composition)),
+            change: Some(change),
             selection: Some(selection),
             ..Response::default()
         }
@@ -554,9 +589,13 @@ impl Editor {
     /// what it has been showing.
     fn commit(&mut self, text: &str) -> Response {
         let Some(composition) = self.composing.take() else {
-            return self.replace_selection(text, EditKind::Replace);
+            return self.replace_selection(
+                text,
+                EditKind::Replace,
+                EditCause::Insert(Insertion::Composition),
+            );
         };
-        let splice = self.text.replace(composition.range.clone(), text);
+        let (splice, change) = self.splice(composition.range.clone(), text);
         let after = self.put(Selection::caret(composition.range.start + text.len()));
         self.history.seal();
         self.history.record(Entry {
@@ -571,6 +610,8 @@ impl Editor {
         Response {
             handled: true,
             splice: Some(splice),
+            cause: Some(EditCause::Insert(Insertion::Composition)),
+            change: Some(change),
             selection: Some(after),
             ..Response::default()
         }
@@ -582,11 +623,13 @@ impl Editor {
             return Response::handled();
         };
         let restore = composition.restore.clone();
-        let splice = self.text.replace(composition.range.clone(), &restore);
+        let (splice, change) = self.splice(composition.range.clone(), &restore);
         self.put(composition.restore_selection);
         Response {
             handled: true,
             splice: Some(splice),
+            cause: Some(EditCause::Insert(Insertion::Composition)),
+            change: Some(change),
             selection: Some(self.selection),
             ..Response::default()
         }

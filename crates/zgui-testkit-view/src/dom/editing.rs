@@ -65,6 +65,12 @@ pub struct Edited {
     /// reports a new value and one that reports none: a field announcing an input event for an
     /// arrow key would make every keystroke look like an edit to whatever is listening.
     pub value: Option<String>,
+    /// What changed the text, when it changed.
+    pub cause: Option<zgui_vocab::EditCause>,
+    /// Where the text changed, when it changed.
+    pub change: Option<zgui_vocab::TextChange>,
+    /// Whether an input method is composing after the event.
+    pub composing: bool,
 }
 
 impl RecordingDom {
@@ -138,6 +144,9 @@ impl RecordingDom {
                 handled: response.handled,
                 selection: editor.selection().range(),
                 value: response.splice.is_some().then(|| editor.text()),
+                cause: response.cause,
+                change: response.change,
+                composing: editor.is_composing(),
             }
         })
     }

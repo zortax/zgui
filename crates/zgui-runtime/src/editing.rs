@@ -91,6 +91,12 @@ pub struct Edited {
     /// a field that announced a value change for it would make every keystroke look like an edit
     /// to whatever is listening.
     pub value: Option<String>,
+    /// What changed the text, when it changed.
+    pub cause: Option<zgui_vocab::EditCause>,
+    /// Where the text changed, in offsets into the value, when it changed.
+    pub change: Option<zgui_vocab::TextChange>,
+    /// Whether an input method is composing after the event.
+    pub composing: bool,
 }
 
 impl core::fmt::Debug for Edited {
@@ -109,6 +115,9 @@ impl core::fmt::Debug for Edited {
                 "value",
                 &self.value.as_ref().map(|text| Redacted(text.len())),
             )
+            .field("cause", &self.cause)
+            .field("change", &self.change)
+            .field("composing", &self.composing)
             .finish()
     }
 }
@@ -554,6 +563,9 @@ impl Editors {
             clipboard: response.clipboard,
             paste: response.paste,
             value,
+            cause: response.cause,
+            change: response.change,
+            composing: attached.editor.is_composing(),
         }
     }
 

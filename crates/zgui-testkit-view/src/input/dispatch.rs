@@ -236,6 +236,9 @@ impl<'a> Dispatcher<'a> {
                 value: zgui_vocab::SharedString::from(value),
                 selection: edited.selection,
                 kind: zgui_vocab::ValueChange::Input,
+                cause: edited.cause,
+                change: edited.change,
+                composing: edited.composing,
             });
             let announced = self.send_to(node, EventKind::Input, payload);
             delivered.ran.extend(announced.ran);
