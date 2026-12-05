@@ -1,5 +1,7 @@
 //! What can be asked of an editor, and what comes back.
 
+use zgui_vocab::{EditCause, TextChange};
+
 use crate::select::{Granularity, Motion, Selection};
 use crate::text::Splice;
 
@@ -52,6 +54,10 @@ pub struct Response {
     pub handled: bool,
     /// Which paragraphs changed, when the text did.
     pub splice: Option<Splice>,
+    /// What changed the text, when it changed.
+    pub cause: Option<EditCause>,
+    /// Where the text changed, in byte offsets, when it changed.
+    pub change: Option<TextChange>,
     /// The selection afterwards, when it moved.
     pub selection: Option<Selection>,
     /// Text the editor asks to be placed on the clipboard.
