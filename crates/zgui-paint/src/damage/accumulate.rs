@@ -99,7 +99,13 @@ pub fn expand(
             let Some(fragment) = store.fragment(*frag) else {
                 continue;
             };
+            // Cut to the set's bound first, as absorbing it would: a source dilated past the
+            // surface (a blurred scrim over the whole window) is otherwise never contained, and
+            // every pass would absorb it again.
             let source = pixels(fragment.on_device(extent.source, placements));
+            let Some(source) = bounded(damage, source) else {
+                continue;
+            };
             if !damage.intersects(source) || contains(damage, source) {
                 continue;
             }
@@ -132,6 +138,17 @@ fn finish(damage: &mut DamageSet, area: f64, mut report: Expansion) -> Expansion
         report.escalated = true;
     }
     report
+}
+
+/// `rect` cut to the set's bound, or `None` when nothing of it is inside.
+fn bounded(
+    damage: &DamageSet,
+    rect: zgui_geom::Rect<i32, Device>,
+) -> Option<zgui_geom::Rect<i32, Device>> {
+    match damage.bound() {
+        Some(bound) => rect.intersection(bound),
+        None => Some(rect),
+    }
 }
 
 /// Whether one rectangle of the set already contains all of `rect`.
