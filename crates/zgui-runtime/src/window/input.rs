@@ -538,7 +538,8 @@ impl Window {
         };
         let stepped = {
             let layout = self.layout.borrow();
-            crate::caret::Located::of(&layout, &self.text, node).and_then(|located| {
+            let text = self.text.borrow();
+            crate::caret::Located::of(&layout, &*text, node).and_then(|located| {
                 located.line_step(
                     self.editors.to_shown(node, selection.focus),
                     selection.affinity,

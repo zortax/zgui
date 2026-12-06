@@ -306,8 +306,8 @@ pub struct Window {
     /// claimed. This is the way back from the element the style engine reports to the slot its
     /// glyphs actually read.
     text_slots: crate::window::brushes::TextSlots,
-    /// The text engine.
-    text: Box<dyn TextEngine>,
+    /// The text engine, shared with the host so that a view can ask where text was laid out.
+    text: crate::text::SharedText,
     /// What puts the display list on the screen.
     renderer: Box<dyn Renderer>,
     /// What is hovered, pressed, focused and captured.
@@ -685,6 +685,7 @@ impl Window {
             }
             sheets.push(handle);
         }
+        let text: crate::text::SharedText = Rc::new(RefCell::new(text));
         let gate = Arc::clone(waker.gate());
         let scope = zgui_reactive::Mounted::new();
         let host = scope.with(|| {
@@ -699,6 +700,7 @@ impl Window {
             ))
         });
         host.set_scale(scale);
+        host.set_text_engine(Rc::clone(&text));
         let host_handle = HostHandle::from_rc(Rc::clone(&host) as Rc<dyn zgui_view::ViewHost>);
 
         let cx = BuildCxOwned::new(
@@ -1219,14 +1221,15 @@ impl Window {
     /// How many paragraphs the text engine holds shaped, for a memory report.
     #[doc(hidden)]
     pub fn shaped_held(&self) -> crate::text::ShapedHeld {
-        self.text.shaped_held()
+        self.text.borrow().shaped_held()
     }
 
     /// How many brush slots the text engine's table has in use, and how many keys resolve to
     /// one, for a memory report.
     #[doc(hidden)]
     pub fn text_brushes_held(&mut self) -> (usize, usize) {
-        let table = self.text.text_paints();
+        let mut text = self.text.borrow_mut();
+        let table = text.text_paints();
         (table.in_use(), table.keys())
     }
 

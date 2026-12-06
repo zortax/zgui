@@ -21,7 +21,9 @@ use zgui_vocab::ListenerOptions;
 use crate::cx::current_host;
 use crate::dom::{DomHandle, Observed};
 use crate::event::{EventCx, EventType, erase};
-use crate::host::{FocusMove, FocusTrap, FocusTrapOptions, HostHandle, WindowShortcut};
+use crate::host::{
+    FocusMove, FocusTrap, FocusTrapOptions, HostHandle, TextPosition, WindowShortcut,
+};
 use crate::id::NodeId;
 use crate::scroll::{ScrollBehavior, ScrollPosition, ScrollTarget};
 
@@ -603,6 +605,45 @@ impl NodeRef {
         if let Some(bound) = self.bound() {
             bound.host.set_value(bound.node, text);
         }
+    }
+
+    // ---- laid-out text --------------------------------------------------------------------------
+
+    /// The position in this element's text that a point in the window lands on, from the last
+    /// completed frame.
+    ///
+    /// The point is in the window's device pixels: multiply a pointer event's position by
+    /// [`NodeRef::scale`]. Offsets count the bytes of the text runs of the element's first inline
+    /// formatting context. This is what an application that keeps its own editing model places a
+    /// caret with.
+    ///
+    /// `None` when this handle is not bound or the element has no laid-out text.
+    pub fn text_position_at(&self, point: Point<DevicePx, Device>) -> Option<TextPosition> {
+        let bound = self.bound()?;
+        bound.host.text_position_at(bound.node, point)
+    }
+
+    /// The caret rectangle of a position in this element's text, in the window's device pixels,
+    /// from the last completed frame.
+    pub fn text_caret_rect(&self, position: TextPosition) -> Option<Rect<DevicePx, Device>> {
+        let bound = self.bound()?;
+        bound.host.text_caret_rect(bound.node, position)
+    }
+
+    /// The rectangles covering a range of this element's text, one per line, in the window's
+    /// device pixels, from the last completed frame.
+    pub fn text_range_rects(&self, range: Range<usize>) -> Vec<Rect<DevicePx, Device>> {
+        self.bound()
+            .map(|bound| bound.host.text_range_rects(bound.node, range))
+            .unwrap_or_default()
+    }
+
+    /// The line boxes of this element's text, in the window's device pixels, from the last
+    /// completed frame.
+    pub fn text_line_rects(&self) -> Vec<Rect<DevicePx, Device>> {
+        self.bound()
+            .map(|bound| bound.host.text_line_rects(bound.node))
+            .unwrap_or_default()
     }
 
     /// How many animations and transitions are currently running on this node.

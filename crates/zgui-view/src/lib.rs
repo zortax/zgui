@@ -121,7 +121,7 @@ pub use crate::flow::{
 };
 pub use crate::host::{
     FocusMove, FocusTrap, FocusTrapId, FocusTrapOptions, FrameRequestId, HostHandle, Repeat,
-    TimerId, ViewHost, WindowShortcut,
+    TextAffinity, TextPosition, TimerId, ViewHost, WindowShortcut,
 };
 pub use crate::id::{DOCUMENT_COUNT, DocumentId, NodeId};
 pub use crate::node_ref::{

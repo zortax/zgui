@@ -230,6 +230,8 @@ pub struct RuntimeHost {
     /// not part of it: it survives a restyle, it is not inherited, and nothing below the runtime
     /// may keep a second copy of it.
     selections: crate::selection::Selections,
+    /// The window's text engine, for the questions about where text was laid out.
+    text: RefCell<Option<crate::text::SharedText>>,
     /// The traps installed, innermost last.
     ///
     /// The stack itself is the input system's, not a second one kept here: which subtree confines
@@ -295,6 +297,7 @@ impl RuntimeHost {
             placements: RefCell::new(zgui_scene::Placements::new()),
             sheets: RefCell::default(),
             selections: crate::selection::Selections::new(),
+            text: RefCell::new(None),
             focused: focused_writer.into(),
             focused_writer,
             traps: RefCell::new(zgui_input::focus::FocusTraps::default()),
@@ -304,6 +307,29 @@ impl RuntimeHost {
             clock,
             scale: std::cell::Cell::new(1.0),
         }
+    }
+
+    /// Hands the host the window's text engine, so that views can ask where text was laid out.
+    pub fn set_text_engine(&self, text: crate::text::SharedText) {
+        *self.text.borrow_mut() = Some(text);
+    }
+
+    /// Reads `node`'s laid-out text from the last completed frame.
+    ///
+    /// Nothing while a frame holds the layout or the text engine, and nothing for a node with no
+    /// inline formatting context.
+    fn with_located<R>(
+        &self,
+        node: NodeId,
+        read: impl FnOnce(&crate::caret::Located, &zgui_scene::Placements) -> R,
+    ) -> Option<R> {
+        let key = self.key_of(node)?;
+        let shared = self.text.borrow();
+        let engine = shared.as_ref()?.try_borrow().ok()?;
+        let layout = self.layout.try_borrow().ok()?;
+        let located = crate::caret::Located::of(&layout, &**engine, key)?;
+        let placements = self.placements.borrow();
+        Some(read(&located, &placements))
     }
 
     /// Publishes how many device pixels one CSS pixel is, for the frames that follow.
@@ -576,6 +602,99 @@ impl RuntimeHost {
 }
 
 impl ViewHost for RuntimeHost {
+    fn text_position_at(
+        &self,
+        node: NodeId,
+        point: zgui_geom::Point<DevicePx, Device>,
+    ) -> Option<zgui_view::TextPosition> {
+        self.with_located(node, |located, placements| {
+            let origin = text_origin(located, placements);
+            let local = zgui_geom::Point::new(
+                zgui_geom::CssPx(point.x.0 - origin.x.0),
+                zgui_geom::CssPx(point.y.0 - origin.y.0),
+            );
+            let hit = located.lines.hit(local)?;
+            let source = located
+                .map
+                .to_source(hit.offset)
+                .or_else(|| located.map.to_source_snapped(hit.offset))?;
+            Some(zgui_view::TextPosition::new(
+                located.to_model(source),
+                match hit.affinity {
+                    zgui_edit::Affinity::Upstream => zgui_view::TextAffinity::Upstream,
+                    zgui_edit::Affinity::Downstream => zgui_view::TextAffinity::Downstream,
+                },
+            ))
+        })
+        .flatten()
+    }
+
+    fn text_caret_rect(
+        &self,
+        node: NodeId,
+        position: zgui_view::TextPosition,
+    ) -> Option<Rect<DevicePx, Device>> {
+        self.with_located(node, |located, placements| {
+            let affinity = match position.affinity {
+                zgui_view::TextAffinity::Upstream => zgui_edit::Affinity::Upstream,
+                zgui_view::TextAffinity::Downstream => zgui_edit::Affinity::Downstream,
+            };
+            let caret = located.caret(position.offset, affinity)?;
+            let width = crate::caret::caret_width(self.scale.get());
+            Some(placed_rect(
+                located,
+                placements,
+                caret.origin.x.0,
+                caret.origin.y.0,
+                width,
+                caret.height.0,
+            ))
+        })
+        .flatten()
+    }
+
+    fn text_range_rects(&self, node: NodeId, range: Range<usize>) -> Vec<Rect<DevicePx, Device>> {
+        self.with_located(node, |located, placements| {
+            located
+                .bands(range)
+                .into_iter()
+                .map(|band| {
+                    placed_rect(
+                        located,
+                        placements,
+                        band.origin.x.0,
+                        band.origin.y.0,
+                        band.size.width.0,
+                        band.size.height.0,
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    fn text_line_rects(&self, node: NodeId) -> Vec<Rect<DevicePx, Device>> {
+        self.with_located(node, |located, placements| {
+            located
+                .lines
+                .lines()
+                .iter()
+                .map(|line| {
+                    let geometry = &line.geometry;
+                    placed_rect(
+                        located,
+                        placements,
+                        geometry.offset.0,
+                        geometry.top.0,
+                        geometry.width.0,
+                        geometry.height.0,
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
     fn border_box(&self, node: NodeId) -> Option<Rect<DevicePx, Device>> {
         let key = self.key_of(node)?;
         let layout = self.layout.borrow();
@@ -955,4 +1074,37 @@ mod tests {
             "{printed}"
         );
     }
+}
+
+/// Where a paragraph's content box is on the window, with the translation of its coordinate
+/// system applied.
+fn text_origin(
+    located: &crate::caret::Located,
+    placements: &zgui_scene::Placements,
+) -> zgui_geom::Point<DevicePx, Device> {
+    let corner = Rect::new(
+        located.origin,
+        zgui_geom::Size::new(DevicePx(0.0), DevicePx(0.0)),
+    );
+    zgui_layout::fragment::transform::placed::onto_device(corner, located.transform, placements)
+        .origin
+}
+
+/// A rectangle given in a paragraph's own coordinates, placed on the window.
+fn placed_rect(
+    located: &crate::caret::Located,
+    placements: &zgui_scene::Placements,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> Rect<DevicePx, Device> {
+    let rect = Rect::new(
+        zgui_geom::Point::new(
+            DevicePx(located.origin.x.0 + x),
+            DevicePx(located.origin.y.0 + y),
+        ),
+        zgui_geom::Size::new(DevicePx(width), DevicePx(height)),
+    );
+    zgui_layout::fragment::transform::placed::onto_device(rect, located.transform, placements)
 }

@@ -57,8 +57,9 @@ impl CacheRegistry for Window {
             self.budgets.tracked(CacheId::DecodedImages),
         ));
         let shaped = self.budgets.limits().shaped_paragraphs;
+        let mut text = self.text.borrow_mut();
         visit(&mut ParagraphShapingBudget::new(
-            &mut *self.text,
+            &mut **text,
             &self.layout,
             shaped,
             self.budgets.tracked(CacheId::ParagraphShaping),

@@ -13,13 +13,14 @@ mod focus;
 mod frame;
 mod handle;
 mod shortcut;
+mod text;
 mod timer;
 
 use core::ops::Range;
 use core::time::Duration;
 use std::rc::Rc;
 
-use zgui_geom::{Device, DevicePx, Rect};
+use zgui_geom::{Device, DevicePx, Point, Rect};
 use zgui_reactive::{LocalStorage, Signal};
 use zgui_vocab::Timestamp;
 
@@ -30,6 +31,7 @@ pub use crate::host::focus::{FocusMove, FocusTrap, FocusTrapId, FocusTrapOptions
 pub use crate::host::frame::FrameRequestId;
 pub use crate::host::handle::HostHandle;
 pub use crate::host::shortcut::WindowShortcut;
+pub use crate::host::text::{TextAffinity, TextPosition};
 pub use crate::host::timer::{Repeat, TimerId};
 
 /// What a view can ask of, or command in, the engine that laid its tree out.
@@ -244,6 +246,56 @@ pub trait ViewHost {
     /// Like everything else that writes here, this is carried out in the frame it schedules rather
     /// than before the call returns.
     fn set_value(&self, node: NodeId, text: &str);
+
+    /// The position in `node`'s text that a point in the window lands on, as of the last completed
+    /// frame.
+    ///
+    /// `node` is any element with text: its first inline formatting context is asked, and offsets
+    /// count the bytes of that context's text runs in document order. The point is in the window's
+    /// device pixels, the space [`ViewHost::window_box`] answers in. A point beside or below the
+    /// text lands on the nearest line and the nearest position on it.
+    ///
+    /// `None` when the node has no laid-out text. The default answers `None`.
+    fn text_position_at(
+        &self,
+        node: NodeId,
+        point: Point<DevicePx, Device>,
+    ) -> Option<TextPosition> {
+        let _ = (node, point);
+        None
+    }
+
+    /// The caret rectangle of a position in `node`'s text, in the window's device pixels, as of
+    /// the last completed frame.
+    ///
+    /// The rectangle is one device pixel wide and as high as the line. Offsets count as for
+    /// [`ViewHost::text_position_at`]. The default answers `None`.
+    fn text_caret_rect(
+        &self,
+        node: NodeId,
+        position: TextPosition,
+    ) -> Option<Rect<DevicePx, Device>> {
+        let _ = (node, position);
+        None
+    }
+
+    /// The rectangles that cover a range of `node`'s text, one per line it touches, in the
+    /// window's device pixels, as of the last completed frame.
+    ///
+    /// This is what a selection band is drawn from. The default answers nothing.
+    fn text_range_rects(&self, node: NodeId, range: Range<usize>) -> Vec<Rect<DevicePx, Device>> {
+        let _ = (node, range);
+        Vec::new()
+    }
+
+    /// The line boxes of `node`'s text, in order, in the window's device pixels, as of the last
+    /// completed frame.
+    ///
+    /// The default answers nothing.
+    fn text_line_rects(&self, node: NodeId) -> Vec<Rect<DevicePx, Device>> {
+        let _ = node;
+        Vec::new()
+    }
 
     /// How many animations and transitions are currently running on this node.
     fn running_animations(&self, node: NodeId) -> usize;

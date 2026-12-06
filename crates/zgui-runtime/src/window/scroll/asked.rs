@@ -76,9 +76,10 @@ impl Window {
             .and_then(|key| self.layout.borrow().get(key).cloned())
             .map(|node| zgui_text_style::lower::set::text_style(&node.style));
         let line = match style {
-            Some(style) => self.text.strut(&style).line_height,
+            Some(style) => self.text.borrow_mut().strut(&style).line_height,
             None => {
                 self.text
+                    .borrow_mut()
                     .strut(&zgui_text_style::TextStyle::initial())
                     .line_height
             }

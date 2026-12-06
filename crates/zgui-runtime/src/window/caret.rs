@@ -79,7 +79,8 @@ impl Window {
             return (Plan::empty(), Vec::new());
         };
         let layout = self.layout.borrow();
-        let Some(located) = Located::of(&layout, &self.text, node) else {
+        let text = self.text.borrow();
+        let Some(located) = Located::of(&layout, &*text, node) else {
             return (Plan::empty(), Vec::new());
         };
         let Some(box_) = crate::caret::place::text_box(&layout, node) else {
@@ -201,7 +202,8 @@ impl Window {
         point: Point<DevicePx, Device>,
     ) -> Option<(usize, zgui_edit::Affinity)> {
         let layout = self.layout.borrow();
-        let located = Located::of(&layout, &self.text, node)?;
+        let text = self.text.borrow();
+        let located = Located::of(&layout, &*text, node)?;
         let (shown, affinity) = located.hit(point, &self.scene.spatial)?;
         Some((self.editors.to_model(node, shown), affinity))
     }

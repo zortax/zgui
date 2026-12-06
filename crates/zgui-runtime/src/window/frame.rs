@@ -1216,11 +1216,11 @@ impl Window {
             return;
         }
         let records = self.text_slots.records_due(dropped);
-        let released = self
-            .text_slots
-            .sweep(self.text.text_paints(), dropped, |node| {
-                store.index_of(node).is_some()
-            });
+        let released =
+            self.text_slots
+                .sweep(self.text.borrow_mut().text_paints(), dropped, |node| {
+                    store.index_of(node).is_some()
+                });
         drop(document);
         // Dropping the paragraphs of released slots examines every shaped paragraph, so it waits
         // for a pass over the records or a large batch. Until then such a paragraph is an old
@@ -1234,9 +1234,10 @@ impl Window {
             };
         let layout = self.layout.borrow();
         self.text
+            .borrow_mut()
             .release_brushes(dropping, &|key| layout.paragraph_is_active(key));
         drop(layout);
-        super::brushes::publish(&self.text_slots, self.text.text_paints());
+        super::brushes::publish(&self.text_slots, self.text.borrow_mut().text_paints());
     }
 
     /// Writes the text colours the cascade moved through the slots that name them.
@@ -1251,8 +1252,12 @@ impl Window {
         if updates.is_empty() {
             return;
         }
-        let applied = super::brushes::apply(&mut self.text_slots, self.text.text_paints(), updates);
-        super::brushes::publish(&self.text_slots, self.text.text_paints());
+        let applied = super::brushes::apply(
+            &mut self.text_slots,
+            self.text.borrow_mut().text_paints(),
+            updates,
+        );
+        super::brushes::publish(&self.text_slots, self.text.borrow_mut().text_paints());
         self.brushes_moved |= applied.recoloured;
         if !applied.rewritten.is_empty() {
             self.redraw_inline_text(&applied.rewritten);
@@ -1298,7 +1303,10 @@ impl Window {
             .paragraphs
             .retain(|key| !layout.paragraph_is_active(*key));
         drop(layout);
-        let dropped = self.text.forget_paragraphs(&reshape.paragraphs);
+        let dropped = self
+            .text
+            .borrow_mut()
+            .forget_paragraphs(&reshape.paragraphs);
         zgui_profile::latency::note_with("t.reshaped", || format!("{dropped}/{}", reshape.boxes));
     }
 
@@ -1315,7 +1323,8 @@ impl Window {
     /// of them would be drawn in its element's own `color` for exactly one frame. That is a defect
     /// with no symptom at all in a document whose text colour is already the inherited one.
     fn publish_text_brushes(&mut self) {
-        let table = self.text.text_paints();
+        let mut text = self.text.borrow_mut();
+        let table = text.text_paints();
         // A frame that moved no colour and flattened no new paragraph copies nothing: the claim
         // count is what every claim moves, and the brushes themselves are only ever rewritten by
         // the step above.
@@ -1413,22 +1422,23 @@ impl Window {
         let height = surface.height.0;
         let relaid_out = {
             let mut layout = self.layout.borrow_mut();
+            let mut text = self.text.borrow_mut();
             // The pool's frames shape dirty plain-text paragraphs on workers before layout asks
             // for them one at a time. On a frame with nothing dirty the walk exits at the clean
             // root; a window without a pool never enters it.
             if let Some(pool) = &self.layout_pool {
                 zgui_profile::latency::mark("l.collect");
                 let jobs = {
-                    let mut tree = LayoutTree::new(&mut layout, &mut self.text, device);
+                    let mut tree = LayoutTree::new(&mut layout, &mut *text, device);
                     zgui_layout::text::preshape::collect(&mut tree)
                 };
                 zgui_profile::latency::mark("l.preshape");
                 if !jobs.is_empty() {
-                    self.text.pre_shape_paragraphs(&jobs.contents(), pool);
+                    text.pre_shape_paragraphs(&jobs.contents(), pool);
                 }
                 zgui_profile::latency::mark("l.enter");
             }
-            let mut tree = LayoutTree::new(&mut layout, &mut self.text, device);
+            let mut tree = LayoutTree::new(&mut layout, &mut *text, device);
             if let Some(custom) = self.custom_layout.as_deref() {
                 tree = tree.with_custom(custom);
             }
@@ -1698,10 +1708,11 @@ impl Window {
                 .record_spatial_dependencies(self.check_spatial_dependencies);
             // A cold cache rasterises its first frame's glyphs on the layout workers first. The
             // walk takes the answers where it asks for them, so the atlas is the same as without.
+            let text = self.text.borrow();
             if let Some(pool) = &self.layout_pool {
                 self.content.prefetch_glyphs(
                     &layout,
-                    &self.text,
+                    &*text,
                     self.raster.as_ref(),
                     pool,
                     zgui_paint::GlyphPrediction {
@@ -1714,9 +1725,7 @@ impl Window {
             // Rasterising a glyph, giving it a tile and growing the atlas to hold it are decided
             // against this window's own state; what a device is asked to do about any of it is
             // queued and performed at the flush below.
-            let content = self
-                .content
-                .frame(&layout, &self.text, self.raster.as_ref());
+            let content = self.content.frame(&layout, &*text, self.raster.as_ref());
             if !retired.is_empty() {
                 self.painter.retire(&retired, &mut self.scene, &content);
             }
