@@ -53,6 +53,18 @@ impl ScrollPosition {
     }
 }
 
+/// A scroll container's position and visible extent, without its content extent.
+///
+/// What a view reads when it decides what to build from the part of the content that is in view,
+/// as a virtualised list does: the content extent is what that view produces, not what it reads.
+#[derive(Copy, Clone, PartialEq, Debug, Default)]
+pub struct ScrollViewport {
+    /// How far the content has been scrolled, from its start.
+    pub offset: Point<DevicePx, Device>,
+    /// The extent that is visible.
+    pub scrollport: Size<DevicePx, Device>,
+}
+
 /// Where a scroll should end up.
 #[derive(Copy, Clone, PartialEq, Debug)]
 #[non_exhaustive]

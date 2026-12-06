@@ -25,7 +25,7 @@ use crate::host::{
     FocusMove, FocusTrap, FocusTrapOptions, HostHandle, TextEntry, TextPosition, WindowShortcut,
 };
 use crate::id::NodeId;
-use crate::scroll::{ScrollBehavior, ScrollPosition, ScrollTarget};
+use crate::scroll::{ScrollBehavior, ScrollPosition, ScrollTarget, ScrollViewport};
 
 pub use crate::node_ref::listen::ListenerGuard;
 pub use crate::node_ref::observations::ObservationRegistry;
@@ -375,6 +375,14 @@ impl NodeRef {
         self.observe_scroll_while(|| true)
     }
 
+    /// Observes this node's scroll offset and scrollport, without its content extent.
+    ///
+    /// Prefer it to [`NodeRef::observe_scroll`] in a view that builds the content it scrolls from
+    /// what is in view: its own content changes then wake nothing.
+    pub fn observe_scroll_viewport(&self) -> Signal<ScrollViewport, LocalStorage> {
+        self.observe_scroll_viewport_while(|| true)
+    }
+
     /// Observes this node's border box for as long as `active` answers true.
     ///
     /// The share is given back the moment `active` turns false and taken again when it turns true,
@@ -429,6 +437,20 @@ impl NodeRef {
             value
                 .get()
                 .and_then(|value| value.as_scroll_position())
+                .unwrap_or_default()
+        })
+    }
+
+    /// Observes this node's scroll offset and scrollport for as long as `active` answers true.
+    pub fn observe_scroll_viewport_while(
+        &self,
+        active: impl Fn() -> bool + 'static,
+    ) -> Signal<ScrollViewport, LocalStorage> {
+        let value = self.observe(Observed::ScrollViewport, active);
+        Signal::derive_local(move || {
+            value
+                .get()
+                .and_then(|value| value.as_scroll_viewport())
                 .unwrap_or_default()
         })
     }
