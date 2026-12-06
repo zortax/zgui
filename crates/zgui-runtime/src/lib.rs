@@ -113,6 +113,8 @@ pub use crate::frame_callbacks::FrameCallbacks;
 pub use crate::grab::{ClearedGuard, FocusGrab};
 pub use crate::host::RuntimeHost;
 pub use crate::images::{LoadedPixels, Loading, SourceLoader, set_source_loader};
+/// The decoder behind `image` elements, for a [`SourceLoader`] that decodes bytes it fetched.
+pub use zgui_image as image;
 pub use crate::lock::{LockError, LockHandle, SessionLock};
 pub use crate::monitors::{try_use_monitors, use_monitors};
 pub use crate::probe::FrameProbe;
