@@ -1072,6 +1072,39 @@ fn translate(direction: FocusMove) -> zgui_input::FocusDirection {
     }
 }
 
+/// Where a paragraph's content box is on the window, with the translation of its coordinate
+/// system applied.
+fn text_origin(
+    located: &crate::caret::Located,
+    placements: &zgui_scene::Placements,
+) -> zgui_geom::Point<DevicePx, Device> {
+    let corner = Rect::new(
+        located.origin,
+        zgui_geom::Size::new(DevicePx(0.0), DevicePx(0.0)),
+    );
+    zgui_layout::fragment::transform::placed::onto_device(corner, located.transform, placements)
+        .origin
+}
+
+/// A rectangle given in a paragraph's own coordinates, placed on the window.
+fn placed_rect(
+    located: &crate::caret::Located,
+    placements: &zgui_scene::Placements,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> Rect<DevicePx, Device> {
+    let rect = Rect::new(
+        zgui_geom::Point::new(
+            DevicePx(located.origin.x.0 + x),
+            DevicePx(located.origin.y.0 + y),
+        ),
+        zgui_geom::Size::new(DevicePx(width), DevicePx(height)),
+    );
+    zgui_layout::fragment::transform::placed::onto_device(rect, located.transform, placements)
+}
+
 #[cfg(test)]
 mod tests {
     use super::Command;
@@ -1108,37 +1141,4 @@ mod tests {
             "{printed}"
         );
     }
-}
-
-/// Where a paragraph's content box is on the window, with the translation of its coordinate
-/// system applied.
-fn text_origin(
-    located: &crate::caret::Located,
-    placements: &zgui_scene::Placements,
-) -> zgui_geom::Point<DevicePx, Device> {
-    let corner = Rect::new(
-        located.origin,
-        zgui_geom::Size::new(DevicePx(0.0), DevicePx(0.0)),
-    );
-    zgui_layout::fragment::transform::placed::onto_device(corner, located.transform, placements)
-        .origin
-}
-
-/// A rectangle given in a paragraph's own coordinates, placed on the window.
-fn placed_rect(
-    located: &crate::caret::Located,
-    placements: &zgui_scene::Placements,
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-) -> Rect<DevicePx, Device> {
-    let rect = Rect::new(
-        zgui_geom::Point::new(
-            DevicePx(located.origin.x.0 + x),
-            DevicePx(located.origin.y.0 + y),
-        ),
-        zgui_geom::Size::new(DevicePx(width), DevicePx(height)),
-    );
-    zgui_layout::fragment::transform::placed::onto_device(rect, located.transform, placements)
 }

@@ -11,7 +11,8 @@ use zgui_view::{BuildCx, IntoView, NodeRef, TextAffinity, TextPosition, View};
 
 /// The sheet the fixture is styled by. The padding keeps the text away from the window's corner.
 const CSS: &str = "root { display: block; width: 400px; height: 300px; padding: 12px 20px }
-                   box { display: block; width: 200px }";
+                   box { display: block; width: 200px }
+                   .chip { display: inline-block; width: auto }";
 
 /// One cluster's advance in device pixels, from the fixed face at the initial font size.
 const ADVANCE: f32 = 8.0;
@@ -102,4 +103,43 @@ fn an_unbound_handle_answers_nothing() {
         None
     );
     assert!(loose.text_range_rects(0..1).is_empty());
+}
+
+#[test]
+fn text_inside_an_inline_block_is_not_counted() {
+    let paragraph = NodeRef::new();
+    let mut harness = support::app_with_text(CSS, move |cx: &mut BuildCx<'_>| {
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .child(
+                    zgui_elements::r#box()
+                        .node_ref(paragraph)
+                        .child(zgui_elements::text().child("ab"))
+                        .child(zgui_elements::r#box().class("chip").child("XYZ"))
+                        .child(zgui_elements::text().child("cd")),
+                )
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+    let lines = paragraph.text_line_rects();
+    assert_eq!(lines.len(), 1);
+    assert!(
+        lines[0].size.width.0 >= 7.0 * ADVANCE - 0.5,
+        "the line holds the inline block: {:?}",
+        lines[0]
+    );
+    let past = Point::new(
+        DevicePx(lines[0].origin.x.0 + 100.0 * ADVANCE),
+        DevicePx(lines[0].origin.y.0 + 2.0),
+    );
+    assert_eq!(
+        paragraph
+            .text_position_at(past)
+            .map(|position| position.offset),
+        Some(4),
+        "the text holds four bytes: the inline block's three are its own"
+    );
 }
