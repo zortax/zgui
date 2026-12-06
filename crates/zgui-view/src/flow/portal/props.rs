@@ -8,6 +8,7 @@
 use core::marker::PhantomData;
 
 use crate::dom::OverlayLayer;
+use crate::node_ref::NodeRef;
 use crate::flow::given::{HasShown, Set, Unset};
 use crate::flow::portal::Portal;
 use crate::view::{AnyView, ChildrenFn, IntoView};
@@ -30,6 +31,8 @@ use crate::view::{AnyView, ChildrenFn, IntoView};
 pub struct PortalProps {
     /// Which band the content goes on.
     layer: OverlayLayer,
+    /// The element the content goes under instead, if any.
+    target: Option<NodeRef>,
     /// The content.
     children: ChildrenFn,
 }
@@ -39,6 +42,7 @@ impl PortalProps {
     pub fn builder() -> PortalPropsBuilder {
         PortalPropsBuilder {
             layer: OverlayLayer::default(),
+            target: None,
             children: None,
             given: PhantomData,
         }
@@ -51,7 +55,11 @@ impl PortalProps {
     /// Builds the portal these props describe.
     pub fn render(self) -> impl IntoView {
         let children = self.children;
-        Portal::new(move || children.view()).layer(self.layer)
+        let portal = Portal::new(move || children.view()).layer(self.layer);
+        match self.target {
+            Some(node) => portal.into_node(node),
+            None => portal,
+        }
     }
 }
 
@@ -63,6 +71,8 @@ impl PortalProps {
 pub struct PortalPropsBuilder<C = Unset> {
     /// Which band the content goes on.
     layer: OverlayLayer,
+    /// The element the content goes under instead, if any.
+    target: Option<NodeRef>,
     /// The content.
     children: Option<ChildrenFn>,
     /// Which props have been given.
@@ -77,6 +87,13 @@ impl<C> PortalPropsBuilder<C> {
         self
     }
 
+    /// The element the content goes under, in place of an overlay band.
+    #[must_use]
+    pub fn target(mut self, node: NodeRef) -> Self {
+        self.target = Some(node);
+        self
+    }
+
     /// What is rendered on the overlay band.
     pub fn children<V: IntoView + 'static>(
         self,
@@ -84,6 +101,7 @@ impl<C> PortalPropsBuilder<C> {
     ) -> PortalPropsBuilder<Set> {
         PortalPropsBuilder {
             layer: self.layer,
+            target: self.target,
             children: Some(ChildrenFn::new(move || AnyView::new(children()))),
             given: PhantomData,
         }
@@ -95,6 +113,7 @@ impl<C: HasShown> PortalPropsBuilder<C> {
     pub fn build(self) -> PortalProps {
         PortalProps {
             layer: self.layer,
+            target: self.target,
             children: self
                 .children
                 .expect("the children are set on a builder that has them"),
