@@ -16,7 +16,7 @@ pub mod scrollbar;
 
 use zgui_dom::{DocumentStore, NodeKey};
 use zgui_geom::{Device, DevicePx, Point};
-use zgui_layout::{FragKey, HitIndex, LayoutStore};
+use zgui_layout::{FragKey, FragmentKind, HitIndex, LayoutStore};
 use zgui_scene::{ClipTable, SpatialTree};
 
 pub use crate::hit::chain::HitChain;
@@ -51,7 +51,9 @@ pub fn at(
     point: Point<DevicePx, Device>,
 ) -> Option<Hit> {
     for fragment in index.hit(point, clips, spatial) {
-        let Some(node) = element_of(layout, fragment) else {
+        let Some(node) = inline_element_at(layout, fragment, point, spatial)
+            .or_else(|| element_of(layout, fragment))
+        else {
             continue;
         };
         let chain = HitChain::to_root(document, node);
@@ -65,6 +67,46 @@ pub fn at(
         });
     }
     None
+}
+
+/// The innermost nested inline element under `point` on a line fragment.
+///
+/// A nested inline box (a link or a styled run inside a paragraph) has no fragment of its own
+/// size: the lines it is on paint its parts. Its part on each line is kept with the paragraph's
+/// resolution, and a point inside one of those parts is over that element rather than over the
+/// paragraph. Parts are in tree order, so the last part that holds the point is the innermost.
+fn inline_element_at(
+    layout: &LayoutStore,
+    fragment: FragKey,
+    point: Point<DevicePx, Device>,
+    spatial: &SpatialTree,
+) -> Option<NodeKey> {
+    let piece = layout.fragment(fragment)?;
+    let FragmentKind::Line { line, .. } = piece.kind else {
+        return None;
+    };
+    let resolution = layout.inline_resolution(piece.box_)?;
+    let slices = resolution.slices_on(usize::from(line));
+    if slices.is_empty() {
+        return None;
+    }
+    let line_box = resolution.lines.get(usize::from(line))?;
+    let local = zgui_layout::fragment::hit::transform::into_local(point, piece.transform, spatial)?;
+    // The line fragment stands at its offset and top inside the paragraph's content box, which is
+    // where the parts are measured from.
+    let x = local.x.0 - piece.border_box.origin.x.0 + line_box.offset;
+    let y = local.y.0 - piece.border_box.origin.y.0 + line_box.top;
+    slices
+        .iter()
+        .rev()
+        .filter(|part| {
+            x >= part.x && x < part.x + part.width && y >= part.y && y < part.y + part.height
+        })
+        .find_map(|part| {
+            let node = layout.get(part.box_)?;
+            let hittable = zgui_layout::fragment::hit::pointer_events::of(&node.style);
+            hittable.is_hittable().then_some(node.source).flatten()
+        })
 }
 
 /// The element a fragment belongs to, following box parents through anonymous boxes.

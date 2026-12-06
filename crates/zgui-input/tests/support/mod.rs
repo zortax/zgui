@@ -33,6 +33,8 @@ pub struct Element {
     pub attrs: Vec<(&'static str, &'static str)>,
     /// Its children.
     pub children: Vec<Element>,
+    /// The text of a text node, which has no name, classes or children.
+    pub text: Option<&'static str>,
 }
 
 impl Element {
@@ -43,6 +45,15 @@ impl Element {
             classes: Vec::new(),
             attrs: Vec::new(),
             children: Vec::new(),
+            text: None,
+        }
+    }
+
+    /// A text node.
+    pub fn text(text: &'static str) -> Self {
+        Self {
+            text: Some(text),
+            ..Self::new("#text")
         }
     }
 
@@ -387,6 +398,15 @@ impl Session {
 /// obligations are discharged and a fixture built around it would be a fixture whose costs are not
 /// the costs of the thing being measured.
 fn build(document: &Document, parent: NodeIndex, element: &Element) -> NodeIndex {
+    if let Some(text) = element.text {
+        return document
+            .edit(&EverythingMatters, |edit| {
+                let index = edit.create_text(text);
+                edit.insert_before(parent, index, None);
+                index
+            })
+            .expect("not poisoned");
+    }
     let index = document
         .edit(&EverythingMatters, |edit| {
             let index = edit.create_element(ElementName::new(element.name));
