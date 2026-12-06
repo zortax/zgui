@@ -8,9 +8,9 @@
 use core::marker::PhantomData;
 
 use crate::dom::OverlayLayer;
-use crate::node_ref::NodeRef;
 use crate::flow::given::{HasShown, Set, Unset};
 use crate::flow::portal::Portal;
+use crate::node_ref::NodeRef;
 use crate::view::{AnyView, ChildrenFn, IntoView};
 
 /// The props of [`Portal`].
