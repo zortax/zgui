@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use zgui_geom::{DevicePx, Point};
-use zgui_reactive::prelude::{Get, GetUntracked, Set, Track, Update};
+use zgui_reactive::prelude::{Get, GetUntracked, Set, Track, Update, WithUntracked};
 use zgui_reactive::{RenderEffect, RwSignal};
 use zgui_view::{BuildCx, IntoView, NodeRef, ScrollBehavior, ScrollTarget, View, ViewHost};
 
@@ -229,4 +229,111 @@ fn a_scroll_into_view_measures_the_relayout_an_observation_asks_for() {
     harness.settle(8);
     // Row 30 spans 600px to 620px, so the 200px scrollport ends at its bottom edge.
     assert_eq!(scrolled(&harness), 420.0);
+}
+
+/// Rows from a signal, an anchor row after them and forty fixed rows below, in the 200px list.
+///
+/// With `reader`, an effect that reads the list's scroll position puts five rows in front of the
+/// others once the list is scrolled 100px down, and anchors the anchor row in the same flush.
+fn anchored(reader: bool) -> (Harness, Rows, Rc<RefCell<Option<NodeRef>>>) {
+    let slot: Rows = Rc::default();
+    let handed = Rc::clone(&slot);
+    let anchor_slot: Rc<RefCell<Option<NodeRef>>> = Rc::default();
+    let anchor_handed = Rc::clone(&anchor_slot);
+    let harness = support::app_with_text(CSS, move |cx: &mut BuildCx<'_>| {
+        let rows = RwSignal::new_local((0..5).collect::<Vec<u32>>());
+        *handed.borrow_mut() = Some(rows);
+        let anchor = NodeRef::new();
+        *anchor_handed.borrow_mut() = Some(anchor);
+        let list_ref = NodeRef::new();
+        if reader {
+            let scroll = list_ref.observe_scroll();
+            core::mem::forget(RenderEffect::new(move |_| {
+                let offset = scroll.get().offset.y.0;
+                if offset >= 100.0 && rows.with_untracked(Vec::len) == 5 {
+                    rows.update(|rows| rows.splice(0..0, 100..105).for_each(drop));
+                    anchor.scroll_to(ScrollTarget::Anchor, ScrollBehavior::Instant);
+                }
+            }));
+        }
+        let mut list = zgui_elements::column()
+            .class("list")
+            .node_ref(list_ref)
+            .child(zgui_view::For::new(
+                move || rows.get(),
+                |n: &u32| *n,
+                |_| zgui_view::AnyView::new(zgui_elements::column().class("row")),
+            ))
+            .child(zgui_elements::column().class("row").node_ref(anchor));
+        for _ in 0..40 {
+            list = list.child(zgui_elements::column().class("row"));
+        }
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .child(list)
+                .into_view()
+                .build(cx),
+        )
+    });
+    (harness, slot, anchor_slot)
+}
+
+/// Scrolls the list to `y` from outside a frame.
+fn scroll_list_to(harness: &Harness, y: f32) {
+    let window = harness.app().windows().first().expect("a window");
+    let list = {
+        let layout = window.layout().borrow();
+        layout
+            .keys()
+            .into_iter()
+            .find(|key| zgui_layout::scroll_region::region_of(&layout, *key).is_some())
+            .and_then(|key| layout.node(key).source)
+            .expect("the list scrolls")
+    };
+    window.host().scroll_to(
+        zgui_view_dom::id::to_view(list),
+        ScrollTarget::Offset(Point::new(DevicePx(0.0), DevicePx(y))),
+        ScrollBehavior::Instant,
+    );
+}
+
+#[test]
+fn an_anchor_keeps_its_row_in_place_when_rows_arrive_above_it() {
+    let (mut harness, rows, anchor) = anchored(false);
+    harness.settle(8);
+    scroll_list_to(&harness, 100.0);
+    harness.settle(8);
+    assert_eq!(scrolled(&harness), 100.0);
+
+    let rows = rows.borrow().expect("the view was built");
+    let anchor = anchor.borrow().expect("the view was built");
+    rows.update(|rows| rows.splice(0..0, 100..105).for_each(drop));
+    anchor.scroll_to(ScrollTarget::Anchor, ScrollBehavior::Instant);
+    harness.settle(8);
+    assert_eq!(
+        scrolled(&harness),
+        200.0,
+        "the five new 20px rows above moved the list by their height"
+    );
+
+    // Asked for twice in one flush: the container moves once.
+    rows.update(|rows| rows.drain(0..3).for_each(drop));
+    anchor.scroll_to(ScrollTarget::Anchor, ScrollBehavior::Instant);
+    anchor.scroll_to(ScrollTarget::Anchor, ScrollBehavior::Instant);
+    harness.settle(8);
+    assert_eq!(scrolled(&harness), 140.0, "rows that go take their height");
+}
+
+#[test]
+fn an_anchor_a_reader_asks_for_holds_in_the_frame_the_reader_ran() {
+    let (mut harness, _rows, _anchor) = anchored(true);
+    harness.settle(8);
+    scroll_list_to(&harness, 100.0);
+    // One frame: the scroll is carried out, delivered, answered with five rows and an anchor,
+    // and the relayout that holds the rows keeps the anchor where it was.
+    harness.pump();
+    assert_eq!(scrolled(&harness), 200.0);
+    harness.settle(8);
+    assert_eq!(scrolled(&harness), 200.0);
 }

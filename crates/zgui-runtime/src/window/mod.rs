@@ -355,6 +355,12 @@ pub struct Window {
         zgui_view::ScrollTarget,
         zgui_view::ScrollBehavior,
     )>,
+    /// The nodes views asked to keep in place across the next layout pass, with where each one
+    /// sat in its scroll container's content when the request was carried out.
+    owed_anchors: Vec<(zgui_dom::NodeKey, zgui_geom::Point<DevicePx, Device>)>,
+    /// The anchors the last layout pass of this frame kept, with where that pass put them. A
+    /// relayout in the same frame keeps them again, from there.
+    carried_anchors: Vec<(zgui_dom::NodeKey, zgui_geom::Point<DevicePx, Device>)>,
     /// When the earliest contact still being held becomes a long press.
     ///
     /// Kept as a moment on the loop's own clock rather than derived when the park is computed,
@@ -796,6 +802,8 @@ impl Window {
             lifted: Vec::new(),
             owed_scrolls: Vec::new(),
             carried_scrolls: Vec::new(),
+            owed_anchors: Vec::new(),
+            carried_anchors: Vec::new(),
             long_press_due: None,
             editors: crate::editing::Editors::new(),
             carets: crate::caret::Carets::new(),

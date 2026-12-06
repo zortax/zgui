@@ -397,6 +397,16 @@ impl RuntimeHost {
         core::mem::take(&mut *self.commands.borrow_mut())
     }
 
+    /// Takes the scroll requests from the queue, in order, and leaves every other command.
+    pub fn take_scroll_commands(&self) -> Vec<Command> {
+        let mut commands = self.commands.borrow_mut();
+        let (scrolls, rest) = core::mem::take(&mut *commands)
+            .into_iter()
+            .partition(|command| matches!(command, Command::Scroll { .. }));
+        *commands = rest;
+        scrolls
+    }
+
     /// Publishes which node holds focus, so anything reading it updates.
     pub fn publish_focus(&self, node: Option<NodeKey>) {
         use zgui_reactive::prelude::Set;

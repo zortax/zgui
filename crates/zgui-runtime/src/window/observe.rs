@@ -27,6 +27,7 @@ use zgui_dom::side::observed::{ObservationSlots, ObservedMask};
 use zgui_profile::{Counter, counter};
 use zgui_view::ObservedValue;
 
+use crate::host::Command;
 use crate::window::Window;
 
 /// The most passes a delivery is allowed to take before it is truncated.
@@ -60,6 +61,7 @@ impl Window {
                 zgui_reactive::flush,
             )
             .needs_another_frame;
+            self.owe_issued_scrolls();
             self.restyle_and_relayout_after_delivery();
         }
         // The last pass delivered and laid out again. Whether that moved anything watched is a
@@ -79,6 +81,25 @@ impl Window {
             );
         }
         owed
+    }
+
+    /// Owes the scrolls the delivery's handlers asked for, so the relayout below carries them out.
+    ///
+    /// A reader that changes content in answer to a measurement often has to scroll with it in the
+    /// same frame: a virtualised list that builds rows above the reader keeps them in place with an
+    /// anchor. Left in the queue, the scroll waits for the next frame and the frame between shows
+    /// the content moved. Other commands wait for the next frame as before.
+    fn owe_issued_scrolls(&mut self) {
+        for command in self.host.take_scroll_commands() {
+            if let Command::Scroll {
+                node,
+                target,
+                behavior,
+            } = command
+            {
+                self.owe_scroll(node, target, behavior);
+            }
+        }
     }
 
     /// Every watched node, and what its watchers were last told.
