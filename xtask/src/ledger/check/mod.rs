@@ -4,6 +4,7 @@ pub(crate) mod attribution;
 pub(crate) mod browser_clock;
 pub(crate) mod clock;
 pub(crate) mod counters;
+pub(crate) mod dylib;
 pub(crate) mod engines;
 pub(crate) mod ignored;
 pub(crate) mod inert;
@@ -59,6 +60,11 @@ pub(crate) const CHECKS: &[Check] = &[
         name: "layers",
         description: "every dependency points at the crate's own layer or a lower one",
         run: layers::check,
+    },
+    Check {
+        name: "dylib",
+        description: "the shared library of the dynamic_linking feature holds every crate the facade links",
+        run: dylib::check,
     },
     // Before the two checks that read the suite, because both of them are satisfied by a test that
     // exists and neither by one that runs.

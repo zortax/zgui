@@ -184,6 +184,39 @@ impl Manifest {
         out
     }
 
+    /// The `[dependencies]` entries, each with the target condition of the table it is written in,
+    /// or `None` for the table that applies to every target.
+    pub(crate) fn normal_dependencies_by_target(&self) -> Vec<(Option<String>, Dependency)> {
+        let mut out = Vec::new();
+        let mut entries = Vec::new();
+        collect(&self.table, Section::Normal, &mut entries);
+        out.extend(entries.drain(..).map(|dependency| (None, dependency)));
+        if let Some(targets) = self.table.get("target").and_then(Value::as_table) {
+            for (condition, target) in targets {
+                let Some(target) = target.as_table() else {
+                    continue;
+                };
+                collect(target, Section::Normal, &mut entries);
+                out.extend(
+                    entries
+                        .drain(..)
+                        .map(|dependency| (Some(condition.clone()), dependency)),
+                );
+            }
+        }
+        out
+    }
+
+    /// Whether the package is a procedural macro crate.
+    pub(crate) fn is_proc_macro(&self) -> bool {
+        self.table
+            .get("lib")
+            .and_then(Value::as_table)
+            .and_then(|lib| lib.get("proc-macro"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
     /// The `[workspace.dependencies]` table, empty for a member manifest.
     pub(crate) fn workspace_dependencies(&self) -> Vec<Dependency> {
         let Some(table) = self

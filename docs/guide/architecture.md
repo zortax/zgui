@@ -93,11 +93,15 @@ mechanically.
 | L4 engines | `zgui-style`, `zgui-layout`, `zgui-text`, `zgui-text-style`, `zgui-text-parley`, `zgui-paint`, `zgui-svg` | The stages that turn a document into a display list. |
 | L5 systems | `zgui-input`, `zgui-scroll`, `zgui-a11y`, `zgui-anim`, `zgui-edit` | Behaviour over a laid-out document: hit testing and dispatch, scrolling, the accessibility projection, transitions and animations, text editing. |
 | L6 frontend | `zgui-view`, `zgui-view-dom`, `zgui-view-macro`, `zgui-elements` | How an interface is described, and the three seams it is described against. |
-| L7 runtime and tooling | `zgui-runtime`, `zgui`, `zgui-testkit-scene`, `zgui-testkit-view`, `zgui-conformance` | The frame pipeline, the umbrella crate an application depends on, and the instruments. |
+| L7 runtime and tooling | `zgui-runtime`, `zgui`, `zgui-dylib`, `zgui-testkit-scene`, `zgui-testkit-view`, `zgui-conformance` | The frame pipeline, the umbrella crate an application depends on, its shared library for development builds, and the instruments. |
 | L8 product | `zgui-ui`, `zgui-ui-primitives`, `zgui-ui-tokens`, `zgui-ui-icons`, `zgui-devtools`, `zgui-examples`, `zgui-bench` | The component library, the inspector, the worked applications, and the measurement harness. Ordinary consumers of the public API. |
 
 `zgui` is the crate an application depends on. Everything else is reachable through it, and an
 application that only wants to describe an interface never names any of the others.
+
+`zgui-dylib` holds the crates below `zgui` as one Rust shared library. The `dynamic_linking`
+feature of `zgui` links an application against it, so a change to the application relinks only the
+application. `cargo xtask ledger dylib` keeps its dependency list equal to the list of `zgui`.
 
 The unpublished `probe` crate is outside these product layers. It is a compile canary that verifies
 that all pinned external engines can build together.

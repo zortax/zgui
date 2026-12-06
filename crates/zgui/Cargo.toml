@@ -77,7 +77,13 @@ instrument = ["zgui-view/instrument"]
 # may await a tokio timer or a socket directly. Off by default: without it the framework still
 # runs background work, on a small pool of its own with no reactor, which suits most programs.
 # Turning it on links tokio.
-tokio = ["dep:zgui-tokio"]
+tokio = ["dep:zgui-tokio", "zgui-dylib?/tokio"]
+
+# Links the framework as one Rust shared library, so a change to an application relinks only the
+# application. For development only: the program then needs the library and the Rust standard
+# library on the loader path when it starts, and `cargo run` and `cargo test` set that path. A
+# browser build ignores it.
+dynamic_linking = ["dep:zgui-dylib"]
 
 # Compiles the wall-clock budget target. Off by default so that an ordinary unoptimised test run
 # cannot execute a budget and report an unoptimised number as a regression; the gate switches it on
@@ -102,6 +108,9 @@ zgui-platform-wayland = { path = "../zgui-platform-wayland", version = "0.1.0" }
 # The portable desktop backend. A browser has its own backend, so wasm32 does not link winit.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 zgui-platform-winit = { path = "../zgui-platform-winit", version = "0.1.0" }
+# The framework as one shared library, for the `dynamic_linking` feature. A browser has no shared
+# libraries.
+zgui-dylib = { path = "../zgui-dylib", version = "0.1.0", optional = true }
 
 # The browser backend. An application draws into a canvas of a page there.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
