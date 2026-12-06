@@ -321,3 +321,63 @@ fn a_dialog_whose_exit_never_ends_still_gives_the_window_back() {
     );
     assert_the_page_still_answers(&mut stage, 1, "an exit that never ended");
 }
+
+/// A page with a popover whose surface holds a control.
+#[component]
+fn PopoverPage() -> impl IntoView {
+    view! {
+        ThemeProvider {
+            column(class = "page") {
+                Popover {
+                    PopoverTrigger {"Open popover"}
+                    PopoverContent {
+                        Button {"Inside"}
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_closing_dialog_gives_focus_back_as_its_exit_starts() {
+    // The key after an Escape is pressed while the surface still fades. Focus that stayed in the
+    // leaving surface for the whole exit would hand that key to a control nobody can see, and a
+    // window shortcut would never hear it.
+    let mut stage = Stage::open(NEVER_ENDING, || view! { Page() });
+    stage.hold(SETTLED);
+    stage.click_saying("Open dialog");
+    stage.hold(SETTLED);
+    assert_ne!(
+        stage.focused_text(),
+        "Open dialog",
+        "focus went into the dialog"
+    );
+
+    stage.key(NamedKey::Escape);
+    stage.hold(Duration::from_millis(100));
+    assert!(on_screen(&stage, "Rename project"), "the exit still runs");
+    assert_eq!(
+        stage.focused_text(),
+        "Open dialog",
+        "focus stayed in the dialog during its exit"
+    );
+}
+
+#[test]
+fn a_closing_popover_gives_focus_back_as_its_exit_starts() {
+    let mut stage = Stage::open(NEVER_ENDING, || view! { PopoverPage() });
+    stage.hold(SETTLED);
+    stage.click_saying("Open popover");
+    stage.hold(SETTLED);
+    assert!(on_screen(&stage, "Inside"), "the popover opened");
+
+    stage.key(NamedKey::Escape);
+    stage.hold(Duration::from_millis(100));
+    assert!(on_screen(&stage, "Inside"), "the exit still runs");
+    assert_eq!(
+        stage.focused_text(),
+        "Open popover",
+        "focus stayed in the popover during its exit"
+    );
+}
