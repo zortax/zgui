@@ -388,13 +388,14 @@ impl LayoutStore {
         if let Some(held) = self.style_slots.replace(key, Some(slot)) {
             self.styles.release(held);
         }
-        // A proven box keeps its rosters and its lowering, so its engine style stands.
+        // A proven box keeps its rosters and its fragments. Its engine style is rebuilt all the
+        // same: the released style may have taken the `calc()` expressions it names with it.
+        self.engine_pending.push(key);
         if proven {
             self.recoloured.insert(key);
         } else {
             self.restyled_unproven = true;
             self.classify(key, style);
-            self.engine_pending.push(key);
         }
         true
     }
