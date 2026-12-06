@@ -22,7 +22,7 @@ use crate::cx::current_host;
 use crate::dom::{DomHandle, Observed};
 use crate::event::{EventCx, EventType, erase};
 use crate::host::{
-    FocusMove, FocusTrap, FocusTrapOptions, HostHandle, TextPosition, WindowShortcut,
+    FocusMove, FocusTrap, FocusTrapOptions, HostHandle, TextEntry, TextPosition, WindowShortcut,
 };
 use crate::id::NodeId;
 use crate::scroll::{ScrollBehavior, ScrollPosition, ScrollTarget};
@@ -636,6 +636,17 @@ impl NodeRef {
         self.bound()
             .map(|bound| bound.host.text_range_rects(bound.node, range))
             .unwrap_or_default()
+    }
+
+    /// Registers this element as a text entry whose editing model the application keeps.
+    ///
+    /// While the element has focus, input methods compose over it and deliver their `ime_*`
+    /// events to it; [`TextEntry::set_caret`] tells them where the caret is. The registration
+    /// lasts until the guard is dropped. `None` when this handle is not bound.
+    pub fn text_entry(&self) -> Option<TextEntry> {
+        let bound = self.bound()?;
+        bound.host.set_text_entry(bound.node, None);
+        Some(TextEntry::new(bound.host.clone(), bound.node))
     }
 
     /// The line boxes of this element's text, in the window's device pixels, from the last

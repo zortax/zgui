@@ -230,6 +230,8 @@ pub struct RuntimeHost {
     /// not part of it: it survives a restyle, it is not inherited, and nothing below the runtime
     /// may keep a second copy of it.
     selections: crate::selection::Selections,
+    /// The elements registered as application-owned text entries, with their caret rectangles.
+    text_entries: RefCell<rustc_hash::FxHashMap<NodeKey, Option<Rect<DevicePx, Device>>>>,
     /// The window's text engine, for the questions about where text was laid out.
     text: RefCell<Option<crate::text::SharedText>>,
     /// The traps installed, innermost last.
@@ -298,6 +300,7 @@ impl RuntimeHost {
             sheets: RefCell::default(),
             selections: crate::selection::Selections::new(),
             text: RefCell::new(None),
+            text_entries: RefCell::default(),
             focused: focused_writer.into(),
             focused_writer,
             traps: RefCell::new(zgui_input::focus::FocusTraps::default()),
@@ -307,6 +310,12 @@ impl RuntimeHost {
             clock,
             scale: std::cell::Cell::new(1.0),
         }
+    }
+
+    /// The caret rectangle of an application-owned text entry: `None` when `key` is not one, and
+    /// `Some(None)` when it is one without a known caret.
+    pub(crate) fn text_entry(&self, key: NodeKey) -> Option<Option<Rect<DevicePx, Device>>> {
+        self.text_entries.borrow().get(&key).copied()
     }
 
     /// Hands the host the window's text engine, so that views can ask where text was laid out.
@@ -894,10 +903,35 @@ impl ViewHost for RuntimeHost {
         ));
     }
 
+    fn set_text_entry(&self, node: NodeId, caret: Option<Rect<DevicePx, Device>>) {
+        let Some(key) = self.key_of(node) else {
+            return;
+        };
+        let changed = self.text_entries.borrow_mut().insert(key, caret) != Some(caret);
+        if changed {
+            // The next frame reports the new caret to the input method.
+            use zgui_reactive::FrameWaker;
+            self.waker.wake();
+        }
+    }
+
+    fn remove_text_entry(&self, node: NodeId) {
+        let Some(key) = self.key_of(node) else {
+            return;
+        };
+        if self.text_entries.borrow_mut().remove(&key).is_some() {
+            use zgui_reactive::FrameWaker;
+            self.waker.wake();
+        }
+    }
+
     fn is_text_entry(&self, node: NodeId) -> bool {
         let Some(key) = self.key_of(node) else {
             return false;
         };
+        if self.text_entries.borrow().contains_key(&key) {
+            return true;
+        }
         let document = self.document.borrow();
         crate::editing::Editors::holds_text(&document, key)
     }

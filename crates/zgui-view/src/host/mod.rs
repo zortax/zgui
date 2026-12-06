@@ -14,6 +14,7 @@ mod frame;
 mod handle;
 mod shortcut;
 mod text;
+mod text_entry;
 mod timer;
 
 use core::ops::Range;
@@ -32,6 +33,7 @@ pub use crate::host::frame::FrameRequestId;
 pub use crate::host::handle::HostHandle;
 pub use crate::host::shortcut::WindowShortcut;
 pub use crate::host::text::{TextAffinity, TextPosition};
+pub use crate::host::text_entry::TextEntry;
 pub use crate::host::timer::{Repeat, TimerId};
 
 /// What a view can ask of, or command in, the engine that laid its tree out.
@@ -210,6 +212,24 @@ pub trait ViewHost {
     /// Reach for [`focus_is_text_entry`](crate::focus_is_text_entry) to ask it of whatever holds
     /// focus.
     fn is_text_entry(&self, node: NodeId) -> bool;
+
+    /// Registers `node` as a text entry whose editing model the application keeps, or moves its
+    /// caret.
+    ///
+    /// While a registered node has focus, the window enables text input with the caret rectangle
+    /// given here (the node's box when `None`), so an input method composes over it and delivers
+    /// its `ime_*` events to it. [`ViewHost::is_text_entry`] answers true for it.
+    ///
+    /// Reach for [`NodeRef::text_entry`](crate::NodeRef::text_entry) instead, which pairs this
+    /// with the removal an unmounting view owes. The default does nothing.
+    fn set_text_entry(&self, node: NodeId, caret: Option<Rect<DevicePx, Device>>) {
+        let _ = (node, caret);
+    }
+
+    /// Removes a text entry registration. Removing one that was never made does nothing.
+    fn remove_text_entry(&self, node: NodeId) {
+        let _ = node;
+    }
 
     /// The selection in this editable node, in document offsets.
     fn selection(&self, node: NodeId) -> Option<Range<usize>>;
