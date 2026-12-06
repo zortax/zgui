@@ -318,6 +318,12 @@ impl RuntimeHost {
         self.text_entries.borrow().get(&key).copied()
     }
 
+    /// How many elements are registered as application-owned text entries, for a test.
+    #[doc(hidden)]
+    pub fn text_entries_held(&self) -> usize {
+        self.text_entries.borrow().len()
+    }
+
     /// Hands the host the window's text engine, so that views can ask where text was laid out.
     pub fn set_text_engine(&self, text: crate::text::SharedText) {
         *self.text.borrow_mut() = Some(text);
@@ -926,7 +932,8 @@ impl ViewHost for RuntimeHost {
     }
 
     fn remove_text_entry(&self, node: NodeId) {
-        let Some(key) = self.key_of(node) else {
+        // The key alone, without a liveness check: the element is often gone before its guard.
+        let Some(key) = zgui_view_dom::id::to_document(node) else {
             return;
         };
         if self.text_entries.borrow_mut().remove(&key).is_some() {

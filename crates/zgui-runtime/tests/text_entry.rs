@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use zgui_geom::{DevicePx, Point, Rect, Size};
 use zgui_platform::SurfaceEvent;
+use zgui_reactive::prelude::{Get, Set};
 use zgui_view::{BuildCx, IntoView, NodeRef, View, events};
 use zgui_vocab::ImeEvent;
 
@@ -110,4 +111,43 @@ fn a_plain_focusable_element_enables_no_text_input() {
     entry.focus();
     harness.settle(8);
     assert!(!matches!(text_input(&harness), Some(Some(_))));
+}
+
+#[test]
+fn a_guard_dropped_after_its_element_still_removes_the_registration() {
+    let entry = NodeRef::new();
+    let shown = zgui_reactive::RwSignal::new_local(true);
+    let mut harness = support::app_with_text(CSS, move |cx: &mut BuildCx<'_>| {
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .child(move || {
+                    shown.get().then(|| {
+                        zgui_elements::r#box()
+                            .node_ref(entry)
+                            .tabindex(zgui_elements::Focus::Sequential)
+                            .child("text")
+                    })
+                })
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+    let guard = entry.text_entry().expect("the block is mounted");
+    let held = |harness: &mut zgui_platform_headless::Harness<zgui_runtime::Runtime>| {
+        harness.app_mut().windows_mut()[0]
+            .host()
+            .text_entries_held()
+    };
+    assert_eq!(held(&mut harness), 1);
+
+    shown.set(false);
+    harness.settle(8);
+    drop(guard);
+    assert_eq!(
+        held(&mut harness),
+        0,
+        "the registration does not outlive the guard"
+    );
 }
