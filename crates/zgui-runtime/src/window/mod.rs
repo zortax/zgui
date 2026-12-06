@@ -464,6 +464,8 @@ pub struct Window {
     translucent: bool,
     /// How this window antialiases its text.
     text_antialiasing: text_aa::TextAntialiasing,
+    /// How wide its scrollbar gutters are in CSS pixels, or `None` for the device default.
+    scrollbar_width: Option<f32>,
     /// The stripe order the last frame drew per-channel text coverage for, or `None` when it drew
     /// one coverage for each pixel.
     subpixel_order: Option<zgui_render::SubpixelOrder>,
@@ -828,6 +830,7 @@ impl Window {
             scheme: viewport.scheme,
             translucent: false,
             text_antialiasing: text_aa::TextAntialiasing::default(),
+            scrollbar_width: None,
             subpixel_order: None,
             occluded: false,
             surface_focused: true,
@@ -1390,6 +1393,24 @@ impl Window {
             self.text_antialiasing = antialiasing;
             self.request_frame();
         }
+    }
+
+    /// States how wide this window's scrollbar gutters are in CSS pixels, from the next layout on.
+    ///
+    /// `None` keeps the device default of 15 device pixels.
+    pub fn set_scrollbar_width(&mut self, width: Option<f32>) {
+        if self.scrollbar_width != width {
+            self.scrollbar_width = width;
+            self.request_frame();
+        }
+    }
+
+    /// The gutter width layout reserves, in device pixels.
+    pub(crate) fn scrollbar_device_width(&self) -> f32 {
+        self.scrollbar_width.map_or(
+            zgui_layout::style::DeviceStyle::default().scrollbar_width,
+            |width| width * self.scale,
+        )
     }
 
     /// Returns how this window antialiases its text.

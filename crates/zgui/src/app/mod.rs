@@ -585,6 +585,15 @@ impl App {
         self
     }
 
+    /// How wide the gutter is that every scroll container reserves for its bar, in CSS pixels.
+    ///
+    /// The bars are drawn in the gutter, so this is also how thick they are. The default is 15
+    /// device pixels at every scale.
+    pub fn with_scrollbar_width(mut self, width: f32) -> Self {
+        self.inner = self.inner.with_scrollbar_width(width);
+        self
+    }
+
     /// The faces this application draws with, for registering one of its own.
     ///
     /// Asking settles the question [`App::with_fonts`] would otherwise answer: an application that
