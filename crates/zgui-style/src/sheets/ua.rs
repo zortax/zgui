@@ -94,9 +94,8 @@ overlay_root > [data-layer=toast]   { z-index: 40; }
 [hidden]       { display: none; }
 "#;
 
-/// The scrollbar metrics the scroll element reserves space with, in CSS pixels.
+/// The thickness of a classic scrollbar when the application states none.
 ///
-/// Not a declaration in the sheet above, because there is no CSS property that states it: the
-/// engine's device answers "how wide is a classic scrollbar" from a fixed number, and this is the
-/// number this framework uses when it lays a scroll container out.
+/// An application states the thickness with `App::with_scrollbars`, and a sheet picks the thin
+/// width or none with `scrollbar-width`.
 pub const SCROLLBAR_SIZE: f32 = 15.0;

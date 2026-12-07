@@ -172,3 +172,36 @@ fn a_class_that_only_changes_scrollbar_width_lays_the_port_out_again() {
     harness.settle(8);
     assert_eq!(filler_width(&harness, 1.0), 185.0, "and came back");
 }
+
+#[test]
+fn an_inline_scrollbar_width_lays_the_port_out_again() {
+    let bare = zgui_reactive::RwSignal::new_local(false);
+    let handler = App::new()
+        .with_title("test")
+        .with_size(400.0, 300.0)
+        .with_stylesheet(CSS)
+        .with_renderer(Box::new(capture))
+        .into_handler(move |cx: &mut BuildCx<'_>| {
+            use zgui_reactive::prelude::Get;
+            let view = zgui_elements::column().class("root").child(
+                zgui_elements::column()
+                    .class("port")
+                    .style_property("scrollbar-width", move || {
+                        bare.get().then(|| "none".to_owned())
+                    })
+                    .child(zgui_elements::column().class("filler")),
+            );
+            Box::new(view.into_view().build(cx)) as Box<dyn zgui_view::Anchor>
+        })
+        .expect("the reactive runtime installs");
+    let mut harness = Harness::new(handler);
+    harness.settle(8);
+    assert_eq!(filler_width(&harness, 1.0), 185.0);
+    zgui_reactive::prelude::Set::set(&bare, true);
+    harness.settle(8);
+    assert_eq!(
+        filler_width(&harness, 1.0),
+        200.0,
+        "the inline declaration took"
+    );
+}

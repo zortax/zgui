@@ -85,7 +85,7 @@ impl Scrollport {
         self.thickness(axis) > 0.0
     }
 
-    /// Whether the bar along `axis` is drawn over the content rather than in a gutter.
+    /// Whether the bar along `axis` is drawn over the content, with no gutter.
     pub fn is_overlay(&self, axis: Axis) -> bool {
         !self.reserves(axis) && self.has_bar(axis)
     }

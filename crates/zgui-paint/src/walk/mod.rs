@@ -1150,8 +1150,8 @@ impl Pass<'_, '_> {
 impl Pass<'_, '_> {
     /// Draws the overlay bars of `key` over its content, faded as the window says.
     ///
-    /// Drawn directly every frame the damage reaches them, as the outline is, rather than kept in a
-    /// paint record: their opacity changes over time while their geometry stands.
+    /// Drawn directly in each frame the damage reaches them, as the outline is. A paint record
+    /// would keep one opacity, and their opacity changes over time while their geometry stands.
     fn overlay_bars(&mut self, store: &LayoutStore, key: BoxKey, style_ref: PaintStyleRef) {
         let Some(container) = store.get(key).and_then(|node| node.source) else {
             return;

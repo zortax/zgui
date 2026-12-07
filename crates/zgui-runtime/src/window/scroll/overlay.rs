@@ -101,7 +101,10 @@ impl OverlayBars {
                 changed.push(*key);
                 shown.drawn = alpha;
             }
-            if alpha > 0.0 && alpha < 1.0 {
+            // Read from the time, so a frame at the very moment the delay ends starts the fade:
+            // the bars are still fully shown, and no later deadline is left to start it.
+            let idle = now.saturating_duration_since(shown.since);
+            if alpha > 0.0 && !shown.hovered && !shown.held && idle >= delay {
                 self.fading = true;
             }
             alpha > 0.0
@@ -229,6 +232,18 @@ mod tests {
         assert_eq!(bars.plan(start + delay + FADE, delay), vec![key()]);
         assert!(!bars.is_fading());
         assert_eq!(bars.alpha(key(), start + delay + FADE, delay), 0.0);
+    }
+
+    #[test]
+    fn a_frame_at_the_end_of_the_delay_starts_the_fade() {
+        let delay = Duration::from_millis(1000);
+        let start = Instant::now();
+        let mut bars = OverlayBars::default();
+        bars.scrolled(key(), start);
+        bars.plan(start, delay);
+        bars.plan(start + delay, delay);
+        assert!(bars.is_fading(), "nothing else would wake the loop");
+        assert_eq!(bars.next_fade(start + delay, delay), None);
     }
 
     #[test]

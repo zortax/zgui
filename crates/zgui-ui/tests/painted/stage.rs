@@ -73,6 +73,15 @@ impl Stage {
         F: FnMut() -> V + 'static,
         V: IntoView,
     {
+        Self::open_with(sheet, zgui::Scrollbars::classic(), view)
+    }
+
+    /// The same, with the window's scrollbars shown as `scrollbars` says.
+    pub fn open_with<F, V>(sheet: &str, scrollbars: zgui::Scrollbars, view: F) -> Option<Self>
+    where
+        F: FnMut() -> V + 'static,
+        V: IntoView,
+    {
         if !device::available() {
             return None;
         }
@@ -84,6 +93,7 @@ impl Stage {
         let handler = zgui::app()
             .with_size(WIDTH, HEIGHT)
             .with_stylesheet(sheet)
+            .with_scrollbars(scrollbars)
             .with_renderer(Box::new(device::factory(&log)))
             .into_handler(move || (Grab, view().into_view()))
             .expect("the application builds");

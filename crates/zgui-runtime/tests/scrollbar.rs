@@ -663,3 +663,42 @@ fn a_custom_property_sets_the_thumb_colour() {
     harness.settle(8);
     assert_eq!(painted_color(&harness, THUMB), Some([0.0, 1.0, 0.0, 1.0]));
 }
+
+#[test]
+fn a_scrollbar_color_set_on_an_ancestor_reaches_a_nested_thumb() {
+    let css = "
+        .outer { display: block; width: 100%; height: 100% }
+        .outer.lime { scrollbar-color: rgb(0, 255, 0) transparent }
+        .panel { display: block; width: 100px; height: 100px; overflow-x: hidden;
+                 overflow-y: scroll }
+        .tall { display: block; width: 100%; height: 200px }
+    ";
+    let lime = zgui_reactive::RwSignal::new_local(false);
+    let mut harness = support::app_with_text(css, move |cx: &mut BuildCx<'_>| {
+        use zgui_reactive::prelude::Get;
+        Box::new(
+            zgui_elements::column()
+                .class("outer")
+                .class_toggle(zgui_interned::ClassName::new("lime"), move || lime.get())
+                .child(
+                    zgui_elements::column()
+                        .class("panel")
+                        .child(zgui_elements::column().class("tall")),
+                )
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+    let grip = bar(&harness, ScrollbarPart::Thumb);
+    // The painted thumb is six pixels wide, centred in the gutter.
+    let thumb = [grip[0] + (grip[2] - 6.0) / 2.0, grip[1], 6.0, grip[3]];
+    assert_eq!(painted_color(&harness, thumb), Some([0.0, 0.0, 0.0, 0.35]));
+    zgui_reactive::prelude::Set::set(&lime, true);
+    harness.settle(8);
+    assert_eq!(
+        painted_color(&harness, thumb),
+        Some([0.0, 1.0, 0.0, 1.0]),
+        "the nested scroller took the inherited colour"
+    );
+}

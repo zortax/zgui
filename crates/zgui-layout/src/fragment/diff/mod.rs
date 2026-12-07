@@ -1232,8 +1232,8 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
     /// composed and damages what it draws. The hit index is told that what is under a point
     /// changed, because no entry did.
     ///
-    /// Overlay bars lie over the port and do not move with the content, so their strips are drawn
-    /// again on top of the moved pixels rather than moved with them.
+    /// Overlay bars lie over the port and stay in place as the content moves, so their strips are
+    /// drawn again on top of the moved pixels.
     fn scroll_content(
         &mut self,
         key: BoxKey,
