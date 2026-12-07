@@ -1,6 +1,6 @@
 //! What this desktop means by a scroll.
 
-use zgui_platform::scroll::{ScrollDirection, ScrollSettings, WheelMotion};
+use zgui_platform::scroll::{Inertia, ScrollDirection, ScrollSettings, WheelMotion};
 
 /// What a scroll from this desktop's devices means.
 ///
@@ -23,6 +23,7 @@ pub fn desktop_scroll_settings() -> ScrollSettings {
         .with_lines_per_notch(LINES_PER_NOTCH)
         .with_direction(ScrollDirection::AsReported)
         .with_wheel(WheelMotion::Discrete)
+        .with_inertia(Inertia::Framework)
 }
 
 /// How many lines of text one detent of a notched wheel asks for here.
