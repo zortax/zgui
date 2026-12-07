@@ -432,6 +432,43 @@ impl LayoutStore {
             .unwrap_or(CustomProperties::ALL)
     }
 
+    /// What the style of `key` says about its scrollbars, once its style has been lowered.
+    pub fn bar_style(&self, key: BoxKey) -> Option<crate::style::bar::BarStyle> {
+        let slot = self.style_slots.get(key).copied().flatten()?;
+        self.styles.bar(slot)
+    }
+
+    /// The thickness of the overlay bars `key` draws over its content, per axis: the vertical bar
+    /// as the width and the horizontal bar as the height.
+    ///
+    /// Zero on an axis that has no overlay bar: the bars are classic, the axis is not one a person
+    /// scrolls, or its content fits.
+    pub fn overlay_bars(
+        &self,
+        key: BoxKey,
+    ) -> zgui_geom::Size<zgui_geom::DevicePx, zgui_geom::Device> {
+        use zgui_geom::{DevicePx, Size};
+        let none = Size::new(DevicePx(0.0), DevicePx(0.0));
+        let Some(bar) = self
+            .bar_style(key)
+            .filter(|bar| bar.overlay && bar.thickness > 0.0)
+        else {
+            return none;
+        };
+        let Some(layout) = self.layout_of(key) else {
+            return none;
+        };
+        let port = layout.content_box().size;
+        let content = layout.content_size;
+        let epsilon = crate::scroll_region::bar::EPSILON;
+        let vertical = bar.scrolls.1 && content.height.0 > port.height.0 + epsilon;
+        let horizontal = bar.scrolls.0 && content.width.0 > port.width.0 + epsilon;
+        Size::new(
+            DevicePx(if vertical { bar.thickness } else { 0.0 }),
+            DevicePx(if horizontal { bar.thickness } else { 0.0 }),
+        )
+    }
+
     /// The style a box's interned slot names, if the box holds a slot.
     pub(crate) fn interned_style(&self, key: BoxKey) -> Option<&ComputedStyle> {
         let slot = self.style_slots.get(key).copied().flatten()?;

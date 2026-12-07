@@ -33,8 +33,9 @@ pub fn travel_of(store: &LayoutStore, element: NodeKey, axis: Axis) -> Option<Tr
         content_box: fragment.content_box(),
         content,
         offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
+        overlay: store.overlay_bars(box_),
     };
-    port.reserves(axis).then(|| travel::of(&port, axis))
+    port.has_bar(axis).then(|| travel::of(&port, axis))
 }
 
 /// Where the thumb on `axis` was drawn, as the last frame placed it.

@@ -1409,7 +1409,9 @@ impl Window {
     pub(crate) fn lay_out(&mut self) {
         let device = DeviceStyle {
             scale: self.scale,
-            scrollbar_width: self.scrollbar_device_width(),
+            scrollbar_width: self.scrollbars.device_width(self.scale),
+            scrollbar_thin_width: self.scrollbars.device_thin_width(self.scale),
+            overlay_scrollbars: self.scrollbars.is_overlay(),
         };
         // Device pixels, not CSS ones. Every absolute length in a style has already been
         // multiplied by the scale by the time the tree reads it, so the extent it is measured

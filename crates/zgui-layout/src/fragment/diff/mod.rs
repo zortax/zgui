@@ -1624,9 +1624,10 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
         // slots its bars occupy — a name is what the hit index, the recorded painting and last
         // frame's damage all refer to, and reuse stops at the first slot that draws something else.
         if let Some(layout) = self.store.layout_of(key) {
+            let overlay = self.store.overlay_bars(key);
             self.scratch
                 .kinds
-                .extend(crate::scroll_region::bar::kinds(&layout));
+                .extend(crate::scroll_region::bar::kinds(&layout, overlay));
         }
     }
 
@@ -1817,6 +1818,7 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
             content_box: placed.content_box,
             content,
             offset,
+            overlay: self.store.overlay_bars(key),
         }
     }
 

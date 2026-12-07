@@ -157,6 +157,7 @@ pub use crate::error::Error;
 pub use zgui_render_wgpu::GroupPrecision;
 /// How a window antialiases its text, see [`App::with_text_antialiasing`].
 pub use zgui_runtime::TextAntialiasing;
+pub use zgui_runtime::{ScrollbarMode, Scrollbars};
 
 /// A view written as nested calls, a component written as a function, and the styling macros.
 pub use zgui_view_macro::{component, css, slot, style, variants, view};

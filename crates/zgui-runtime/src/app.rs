@@ -156,8 +156,8 @@ pub struct App {
     layout_threads: Option<usize>,
     /// How every window antialiases its text.
     text_antialiasing: crate::TextAntialiasing,
-    /// How wide every window's scrollbar gutters are, in CSS pixels.
-    scrollbar_width: Option<f32>,
+    /// How every window shows its scrollbars.
+    scrollbars: crate::Scrollbars,
     /// Whether the application opens a window when it starts.
     primary_window: bool,
 }
@@ -186,7 +186,7 @@ impl App {
             style_threads: None,
             layout_threads: None,
             text_antialiasing: crate::TextAntialiasing::default(),
-            scrollbar_width: None,
+            scrollbars: crate::Scrollbars::classic(),
             primary_window: true,
         }
     }
@@ -251,19 +251,17 @@ impl App {
         self
     }
 
-    /// How wide the gutter is that every window's scroll containers reserve for a bar, in CSS
-    /// pixels.
+    /// Sets how every window shows its scrollbars: in a gutter or over the content, and how thick.
     ///
-    /// The bars are drawn in the gutter, so this is also how thick they are. The default is 15
-    /// device pixels at every scale.
-    pub fn with_scrollbar_width(mut self, width: f32) -> Self {
-        self.scrollbar_width = Some(width.max(0.0));
+    /// The default is [`Scrollbars::classic`](crate::Scrollbars::classic).
+    pub fn with_scrollbars(mut self, scrollbars: crate::Scrollbars) -> Self {
+        self.scrollbars = scrollbars;
         self
     }
 
-    /// Returns the width stated with [`App::with_scrollbar_width`], if one was stated.
-    pub fn scrollbar_width(&self) -> Option<f32> {
-        self.scrollbar_width
+    /// Returns what [`App::with_scrollbars`] stated.
+    pub fn scrollbars(&self) -> crate::Scrollbars {
+        self.scrollbars
     }
 
     /// Returns the setting stated with [`App::with_text_antialiasing`].
@@ -580,8 +578,8 @@ pub struct Runtime {
     layout_pool: Option<std::sync::Arc<zgui_layout::tree::parallel::LayoutPool>>,
     /// How every window antialiases its text.
     text_antialiasing: crate::TextAntialiasing,
-    /// How wide every window's scrollbar gutters are, in CSS pixels.
-    scrollbar_width: Option<f32>,
+    /// How every window shows its scrollbars.
+    scrollbars: crate::Scrollbars,
 }
 
 /// The cascade's worker pool, started on first use.
@@ -763,7 +761,7 @@ impl Runtime {
             style_pool,
             layout_pool,
             text_antialiasing,
-            scrollbar_width: app.scrollbar_width,
+            scrollbars: app.scrollbars,
             parked: Vec::new(),
             failure: Failure::default(),
         }
@@ -975,7 +973,7 @@ impl Runtime {
         window.set_scroll_settings(cx.scroll_settings());
         window.set_translucent(translucent);
         window.set_text_antialiasing(self.text_antialiasing);
-        window.set_scrollbar_width(self.scrollbar_width);
+        window.set_scrollbars(self.scrollbars);
         window.assume_surface_focus(starts_focused);
         // A window opened hidden is hidden before its first frame, so that frame never reaches
         // the screen. Only the first open: a window shown since then is shown again on a resume.

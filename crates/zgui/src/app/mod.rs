@@ -585,12 +585,11 @@ impl App {
         self
     }
 
-    /// How wide the gutter is that every scroll container reserves for its bar, in CSS pixels.
+    /// Sets how every window shows its scrollbars: in a gutter or over the content, and how thick.
     ///
-    /// The bars are drawn in the gutter, so this is also how thick they are. The default is 15
-    /// device pixels at every scale.
-    pub fn with_scrollbar_width(mut self, width: f32) -> Self {
-        self.inner = self.inner.with_scrollbar_width(width);
+    /// The default is [`Scrollbars::classic`](crate::Scrollbars::classic).
+    pub fn with_scrollbars(mut self, scrollbars: crate::Scrollbars) -> Self {
+        self.inner = self.inner.with_scrollbars(scrollbars);
         self
     }
 
