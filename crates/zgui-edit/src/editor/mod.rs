@@ -5,9 +5,11 @@ pub mod keys;
 
 use core::ops::Range;
 
-use zgui_vocab::{Deletion, EditCause, ImeEvent, Insertion, KeyEvent, Modifiers, TextChange};
+use zgui_vocab::{
+    Deletion, EditCause, ImeEvent, Insertion, KeyEvent, Modifiers, TextChange, TextEdit,
+};
 
-pub use crate::editor::command::{Command, Response};
+pub use crate::editor::command::{Command, Edit, Response};
 
 use crate::history::{EditKind, Entry, History};
 use crate::ime::Composition;
@@ -219,7 +221,7 @@ impl Editor {
     /// editor.apply(zgui_edit::editor::Command::Insert("x".to_owned()));
     /// let response = editor.load("world");
     /// assert_eq!(editor.text(), "world");
-    /// assert!(response.splice.is_some(), "the paragraph that changed is reported");
+    /// assert!(response.edit.is_some(), "the paragraph that changed is reported");
     ///
     /// editor.apply(zgui_edit::editor::Command::Undo);
     /// assert_eq!(editor.text(), "world", "an undo across a load is not an undo of it");
@@ -229,14 +231,7 @@ impl Editor {
         self.put(Selection::caret(0));
         self.history.clear();
         self.composing = None;
-        Response {
-            handled: true,
-            splice: Some(splice),
-            cause: Some(EditCause::Set),
-            change: Some(change),
-            selection: Some(self.selection),
-            ..Response::default()
-        }
+        self.edited(splice, change, EditCause::Set, self.selection)
     }
 
     /// Does one thing to the text.
@@ -431,12 +426,28 @@ impl Editor {
             after,
             kind,
         });
+        self.edited(splice, change, cause, after)
+    }
+
+    /// The response to an edit that changed the text.
+    fn edited(
+        &self,
+        splice: Splice,
+        change: TextChange,
+        cause: EditCause,
+        selection: Selection,
+    ) -> Response {
         Response {
             handled: true,
-            splice: Some(splice),
-            cause: Some(cause),
-            change: Some(change),
-            selection: Some(after),
+            edit: Some(Edit {
+                splice,
+                text: TextEdit {
+                    cause,
+                    change,
+                    composing: self.is_composing(),
+                },
+            }),
+            selection: Some(selection),
             ..Response::default()
         }
     }
@@ -521,14 +532,7 @@ impl Editor {
         };
         let (splice, change) = self.splice(entry.inserted_range(), &entry.removed);
         let selection = self.put(entry.before);
-        Response {
-            handled: true,
-            splice: Some(splice),
-            cause: Some(EditCause::Undo),
-            change: Some(change),
-            selection: Some(selection),
-            ..Response::default()
-        }
+        self.edited(splice, change, EditCause::Undo, selection)
     }
 
     /// Puts back the last change that was taken back.
@@ -538,14 +542,7 @@ impl Editor {
         };
         let (splice, change) = self.splice(entry.range.clone(), &entry.inserted);
         let selection = self.put(entry.after);
-        Response {
-            handled: true,
-            splice: Some(splice),
-            cause: Some(EditCause::Redo),
-            change: Some(change),
-            selection: Some(selection),
-            ..Response::default()
-        }
+        self.edited(splice, change, EditCause::Redo, selection)
     }
 
     /// Puts provisional text where the composition is, starting one if there is none.
@@ -571,14 +568,12 @@ impl Editor {
         // input method that clears its preedit and then commits is ordinary, and dropping the
         // composition there would let a key event in between move the caret the commit lands at.
         self.composing = Some(composition);
-        Response {
-            handled: true,
-            splice: Some(splice),
-            cause: Some(EditCause::Insert(Insertion::Composition)),
-            change: Some(change),
-            selection: Some(selection),
-            ..Response::default()
-        }
+        self.edited(
+            splice,
+            change,
+            EditCause::Insert(Insertion::Composition),
+            selection,
+        )
     }
 
     /// Finishes the composition, recording the whole of it as one change.
@@ -607,14 +602,12 @@ impl Editor {
             kind: EditKind::Replace,
         });
         self.history.seal();
-        Response {
-            handled: true,
-            splice: Some(splice),
-            cause: Some(EditCause::Insert(Insertion::Composition)),
-            change: Some(change),
-            selection: Some(after),
-            ..Response::default()
-        }
+        self.edited(
+            splice,
+            change,
+            EditCause::Insert(Insertion::Composition),
+            after,
+        )
     }
 
     /// Abandons the composition, putting back what it displaced.
@@ -625,13 +618,11 @@ impl Editor {
         let restore = composition.restore.clone();
         let (splice, change) = self.splice(composition.range.clone(), &restore);
         self.put(composition.restore_selection);
-        Response {
-            handled: true,
-            splice: Some(splice),
-            cause: Some(EditCause::Insert(Insertion::Composition)),
-            change: Some(change),
-            selection: Some(self.selection),
-            ..Response::default()
-        }
+        self.edited(
+            splice,
+            change,
+            EditCause::Insert(Insertion::Composition),
+            self.selection,
+        )
     }
 }

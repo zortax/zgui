@@ -84,19 +84,41 @@ pub struct Edited {
     /// whoever holds the platform context, and the answer comes back through
     /// [`Editors::paste`].
     pub paste: bool,
-    /// The whole text afterwards, when the event changed it.
+    /// The whole text afterwards and the edit, when the event changed the text.
     ///
     /// `None` when only the caret moved. This is what separates the event that reports a new value
     /// from the one that reports a new caret: an arrow key produces a selection and no value, and
     /// a field that announced a value change for it would make every keystroke look like an edit
     /// to whatever is listening.
-    pub value: Option<String>,
-    /// What changed the text, when it changed.
-    pub cause: Option<zgui_vocab::EditCause>,
-    /// Where the text changed, in offsets into the value, when it changed.
-    pub change: Option<zgui_vocab::TextChange>,
-    /// Whether an input method is composing after the event.
-    pub composing: bool,
+    pub changed: Option<Changed>,
+}
+
+impl Edited {
+    /// The whole text afterwards, when the event changed it.
+    pub fn value(&self) -> Option<&str> {
+        self.changed.as_ref().map(|changed| changed.value.as_str())
+    }
+}
+
+/// The text after an edit, and the edit.
+///
+/// The debug form gives the length of the text, and not the text.
+#[derive(Clone, PartialEq)]
+pub struct Changed {
+    /// The whole text afterwards.
+    pub value: String,
+    /// What made the change, where it is, and whether an input method is composing after it.
+    pub edit: zgui_vocab::TextEdit,
+}
+
+impl core::fmt::Debug for Changed {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Changed")
+            .field("value", &crate::host::Redacted(self.value.len()))
+            .field("edit", &self.edit)
+            .finish()
+    }
 }
 
 impl core::fmt::Debug for Edited {
@@ -111,13 +133,7 @@ impl core::fmt::Debug for Edited {
                 &self.clipboard.as_ref().map(|text| Redacted(text.len())),
             )
             .field("paste", &self.paste)
-            .field(
-                "value",
-                &self.value.as_ref().map(|text| Redacted(text.len())),
-            )
-            .field("cause", &self.cause)
-            .field("change", &self.change)
-            .field("composing", &self.composing)
+            .field("changed", &self.changed)
             .finish()
     }
 }
@@ -511,7 +527,7 @@ impl Editors {
         attached
             .editor
             .set_selection(zgui_edit::Selection::new(caret.anchor, caret.focus));
-        if let Some(splice) = &response.splice {
+        if let Some(zgui_edit::editor::Edit { splice, .. }) = &response.edit {
             let projection = &mut attached.projection;
             let buffer = attached.editor.buffer();
             let _ = document.edit(&EverythingMatters, |edit| {
@@ -545,16 +561,19 @@ impl Editors {
             .or_insert_with(|| Attached::adopt(document, index));
 
         let response = act(&mut attached.editor);
-        let mut value = None;
-        if let Some(splice) = &response.splice {
+        let mut changed = None;
+        if let Some(zgui_edit::editor::Edit { splice, text }) = response.edit {
             let projection = &mut attached.projection;
             let buffer = attached.editor.buffer();
             // The write goes through the document's own batch, so the style engine is told what
             // changed by the same route every other mutation uses.
             let _ = document.edit(&EverythingMatters, |edit| {
-                projection.apply(edit, splice, buffer);
+                projection.apply(edit, &splice, buffer);
             });
-            value = Some(attached.editor.text());
+            changed = Some(Changed {
+                value: attached.editor.text(),
+                edit: text,
+            });
             attached.uncommitted = true;
         }
         Edited {
@@ -562,10 +581,7 @@ impl Editors {
             selection: response.selection.map(|selection| selection.range()),
             clipboard: response.clipboard,
             paste: response.paste,
-            value,
-            cause: response.cause,
-            change: response.change,
-            composing: attached.editor.is_composing(),
+            changed,
         }
     }
 
@@ -742,12 +758,16 @@ mod tests {
         let mut editors = Editors::new();
 
         let edited = editors.key(&document, key, &letter("z"), Modifiers::NONE);
-        assert_eq!(edited.value.as_deref(), Some("zab"));
+        assert_eq!(edited.value(), Some("zab"));
 
         let right = KeyEvent::named(NamedKey::ArrowRight, PhysicalKey::Code(KeyCode::ArrowRight));
         let edited = editors.key(&document, key, &right, Modifiers::NONE);
         assert!(edited.handled, "the caret did move");
-        assert_eq!(edited.value, None, "moving the caret reported a new value");
+        assert_eq!(
+            edited.value(),
+            None,
+            "moving the caret reported a new value"
+        );
     }
 
     #[test]
@@ -787,7 +807,7 @@ mod tests {
         let key = document.store().key_of(field);
         let mut editors = Editors::new();
         let edited = editors.key(&document, key, &letter("h"), Modifiers::NONE);
-        assert_eq!(edited.value.as_deref(), Some("h"));
+        assert_eq!(edited.value(), Some("h"));
 
         let node = document
             .store()
@@ -913,11 +933,11 @@ mod tests {
         ] {
             let edited = editors.key(&document, key, &event, modifiers);
             assert!(!edited.handled, "{event:?} was taken");
-            assert_eq!(edited.value, None);
+            assert_eq!(edited.value(), None);
             assert_eq!(edited.clipboard, None);
             assert!(!edited.paste);
         }
-        assert_eq!(editors.paste(&document, key, "zz").value, None);
+        assert_eq!(editors.paste(&document, key, "zz").value(), None);
         let node = document
             .store()
             .core(field)
@@ -1112,7 +1132,7 @@ mod tests {
         let edited = editors.key(&document, key, &letter("v"), Modifiers::PRIMARY);
         assert!(edited.handled, "the chord belongs to the field");
         assert!(edited.paste, "and it is a request for the clipboard");
-        assert_eq!(edited.value, None, "nothing was typed yet");
+        assert_eq!(edited.value(), None, "nothing was typed yet");
     }
 
     #[test]
@@ -1123,7 +1143,7 @@ mod tests {
         editors.select(&document, key, 0..2);
         let edited = editors.paste(&document, key, "XY");
         assert!(edited.handled);
-        assert_eq!(edited.value.as_deref(), Some("XYc"));
+        assert_eq!(edited.value(), Some("XYc"));
         assert_eq!(
             edited.selection,
             Some(2..2),
@@ -1145,13 +1165,13 @@ mod tests {
         let key = document.store().key_of(single);
         let mut editors = Editors::new();
         let edited = editors.paste(&document, key, "one\r\ntwo\nthree");
-        assert_eq!(edited.value.as_deref(), Some("one two three"));
+        assert_eq!(edited.value(), Some("one two three"));
 
         let (document, multi) = field("editor", &[]);
         let key = document.store().key_of(multi);
         let mut editors = Editors::new();
         let edited = editors.paste(&document, key, "one\ntwo");
-        assert_eq!(edited.value.as_deref(), Some("one\ntwo"));
+        assert_eq!(edited.value(), Some("one\ntwo"));
     }
 
     #[test]
@@ -1214,7 +1234,8 @@ mod tests {
         for letter_typed in ["p", "w", "d"] {
             last = editors
                 .key(&document, key, &letter(letter_typed), Modifiers::NONE)
-                .value;
+                .changed
+                .map(|changed| changed.value);
         }
         assert_eq!(
             last.as_deref(),
@@ -1285,11 +1306,7 @@ mod tests {
         assert_eq!(shown(&document, field), "\u{2022}\u{2022}");
 
         let undone = editors.key(&document, key, &letter("z"), Modifiers::PRIMARY);
-        assert_eq!(
-            undone.value.as_deref(),
-            Some(""),
-            "the typing is still undoable"
-        );
+        assert_eq!(undone.value(), Some(""), "the typing is still undoable");
     }
 
     #[test]
@@ -1311,7 +1328,7 @@ mod tests {
             assert_eq!(copied.clipboard, None, "read-only: {read_only}");
             let cut = editors.key(&document, key, &letter("x"), Modifiers::PRIMARY);
             assert_eq!(cut.clipboard, None, "read-only: {read_only}");
-            assert_eq!(cut.value, None, "a cut deleted the secret");
+            assert_eq!(cut.value(), None, "a cut deleted the secret");
             assert_eq!(editors.value(key).as_deref(), Some("secret"));
         }
     }

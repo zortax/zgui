@@ -70,8 +70,8 @@ pub use crate::event::payload::{
     AnimationEvent, AnimationPhase, Deletion, DropEvent, EditCause, FocusCause, FocusEvent,
     ImeEvent, Insertion, Key, KeyCode, KeyEvent, KeyLocation, KeyState, NamedKey, PhysicalKey,
     PointerAction, PointerButton, PointerEvent, PointerId, PointerKind, PointerSample, Pseudo,
-    ScrollDelta, ScrollEvent, ScrollPhase, TextChange, TextEvent, TransitionEvent, TransitionPhase,
-    UnknownKeyCode, UnknownNamedKey, ValueChange, ValueEvent, WheelEvent,
+    ScrollDelta, ScrollEvent, ScrollPhase, TextChange, TextEdit, TextEvent, TransitionEvent,
+    TransitionPhase, UnknownKeyCode, UnknownNamedKey, ValueChange, ValueEvent, WheelEvent,
 };
 pub use crate::event::{
     DefaultAction, EventKind, ListenerOptions, Listeners, Path, Payload, PayloadKind, Phase,

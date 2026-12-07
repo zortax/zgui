@@ -945,7 +945,14 @@ mod tests {
         let edited = crate::editing::Edited {
             handled: true,
             clipboard: Some("hunter2".to_owned()),
-            value: Some("hunter2!".to_owned()),
+            changed: Some(crate::editing::Changed {
+                value: "hunter2!".to_owned(),
+                edit: zgui_vocab::TextEdit {
+                    cause: zgui_vocab::EditCause::Insert(zgui_vocab::Insertion::Typed),
+                    change: zgui_vocab::TextChange::new(7, 0, 1),
+                    composing: false,
+                },
+            }),
             ..Default::default()
         };
         let printed = format!("{edited:?}");
