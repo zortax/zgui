@@ -19,7 +19,7 @@ use zgui_platform::SurfaceEvent;
 use zgui_view::{BuildCx, EventCx, IntoView, NodeRef, View, ViewHost, events};
 use zgui_vocab::{
     Deletion, EditCause, EventKind, ImeEvent, Insertion, Key, KeyCode, KeyEvent, KeyState,
-    Modifiers, NamedKey, PhysicalKey, TextChange, Timestamp, ValueChange,
+    Modifiers, NamedKey, PhysicalKey, TextChange, TextEdit, Timestamp, ValueChange,
 };
 
 /// The sheet the fixture is styled by.
@@ -42,12 +42,6 @@ struct Seen {
     value: String,
     /// The selection it carried.
     selection: core::ops::Range<usize>,
-    /// The cause it carried.
-    cause: Option<EditCause>,
-    /// The range it carried.
-    change: Option<TextChange>,
-    /// Whether it said an input method is composing.
-    composing: bool,
     /// Which element the listener that saw it was on.
     at: &'static str,
 }
@@ -147,9 +141,6 @@ fn scripted(content: &'static str, refuse: &'static str) -> Script {
                 kind: payload.kind,
                 value: payload.value.to_string(),
                 selection: payload.selection,
-                cause: payload.cause,
-                change: payload.change,
-                composing: payload.composing,
                 at,
             });
         }
@@ -168,9 +159,6 @@ fn scripted(content: &'static str, refuse: &'static str) -> Script {
                 kind: payload.kind,
                 value: payload.value.to_string(),
                 selection: payload.selection,
-                cause: payload.cause,
-                change: payload.change,
-                composing: payload.composing,
                 at,
             });
         }
@@ -227,16 +215,15 @@ fn scripted(content: &'static str, refuse: &'static str) -> Script {
 /// The provisional and settled changes seen at the field, as `(value, selection)` pairs.
 fn inputs(seen: Vec<Seen>) -> Vec<(String, core::ops::Range<usize>)> {
     seen.into_iter()
-        .filter(|seen| seen.kind == ValueChange::Input)
+        .filter(|seen| matches!(seen.kind, ValueChange::Input(_)))
         .map(|seen| (seen.value, seen.selection))
         .collect()
 }
 
-/// The cause, the range and the composing flag of each provisional change.
-fn edits(seen: Vec<Seen>) -> Vec<(Option<EditCause>, Option<TextChange>, bool)> {
+/// The edit of each provisional change.
+fn edits(seen: Vec<Seen>) -> Vec<TextEdit> {
     seen.into_iter()
-        .filter(|seen| seen.kind == ValueChange::Input)
-        .map(|seen| (seen.cause, seen.change, seen.composing))
+        .filter_map(|seen| seen.kind.edit().cloned())
         .collect()
 }
 
@@ -246,27 +233,27 @@ fn an_edit_announces_its_cause_and_the_range_it_replaced() {
     script.press(letter("z"));
     assert_eq!(
         edits(script.drain_on_field()),
-        vec![(
-            Some(EditCause::Insert(Insertion::Typed)),
-            Some(TextChange::new(0, 0, 1)),
-            false
-        )]
+        vec![TextEdit {
+            cause: EditCause::Insert(Insertion::Typed),
+            change: TextChange::new(0, 0, 1),
+            composing: false,
+        }]
     );
 
     script.press_named(NamedKey::Backspace, KeyCode::Backspace);
     assert_eq!(
         edits(script.drain_on_field()),
-        vec![(
-            Some(EditCause::Delete(Deletion::Backward)),
-            Some(TextChange::new(0, 1, 0)),
-            false
-        )]
+        vec![TextEdit {
+            cause: EditCause::Delete(Deletion::Backward),
+            change: TextChange::new(0, 1, 0),
+            composing: false,
+        }]
     );
 }
 
 #[test]
 fn provisional_text_is_announced_as_composing_and_the_commit_is_not() {
-    let composition = Some(EditCause::Insert(Insertion::Composition));
+    let composition = EditCause::Insert(Insertion::Composition);
     let mut script = scripted("ab", "");
     script.ime(ImeEvent::Enabled);
     script.ime(ImeEvent::Preedit {
@@ -275,13 +262,21 @@ fn provisional_text_is_announced_as_composing_and_the_commit_is_not() {
     });
     assert_eq!(
         edits(script.drain_on_field()),
-        vec![(composition, Some(TextChange::new(0, 0, 3)), true)]
+        vec![TextEdit {
+            cause: composition,
+            change: TextChange::new(0, 0, 3),
+            composing: true,
+        }]
     );
 
     script.ime(ImeEvent::Commit("日".into()));
     assert_eq!(
         edits(script.drain_on_field()),
-        vec![(composition, Some(TextChange::new(0, 3, 3)), false)]
+        vec![TextEdit {
+            cause: composition,
+            change: TextChange::new(0, 3, 3),
+            composing: false,
+        }]
     );
 }
 
@@ -469,9 +464,6 @@ fn leaving_a_field_that_was_typed_into_settles_its_value_exactly_once() {
             kind: ValueChange::Committed,
             value: "zab".to_owned(),
             selection: 3..3,
-            cause: None,
-            change: None,
-            composing: false,
             at: "field",
         }],
         "leaving the field announced nothing settled"

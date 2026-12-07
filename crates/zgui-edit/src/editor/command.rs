@@ -1,6 +1,6 @@
 //! What can be asked of an editor, and what comes back.
 
-use zgui_vocab::{EditCause, TextChange};
+use zgui_vocab::TextEdit;
 
 use crate::select::{Granularity, Motion, Selection};
 use crate::text::Splice;
@@ -52,12 +52,8 @@ pub enum Command {
 pub struct Response {
     /// Whether the editor took the event.
     pub handled: bool,
-    /// Which paragraphs changed, when the text did.
-    pub splice: Option<Splice>,
-    /// What changed the text, when it changed.
-    pub cause: Option<EditCause>,
-    /// Where the text changed, in byte offsets, when it changed.
-    pub change: Option<TextChange>,
+    /// What the edit did, when the text changed.
+    pub edit: Option<Edit>,
     /// The selection afterwards, when it moved.
     pub selection: Option<Selection>,
     /// Text the editor asks to be placed on the clipboard.
@@ -85,6 +81,15 @@ impl Response {
 
     /// Whether the text itself changed.
     pub fn changed_text(&self) -> bool {
-        self.splice.is_some()
+        self.edit.is_some()
     }
+}
+
+/// What an edit did to the text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    /// Which paragraphs changed.
+    pub splice: Splice,
+    /// What made the change, where it is, and whether an input method is composing after it.
+    pub text: TextEdit,
 }

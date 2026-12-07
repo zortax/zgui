@@ -10,21 +10,31 @@ use crate::text::SharedString;
 /// The two exist because a field that reported only one of them would be wrong for half its uses.
 /// A live search wants every keystroke; a form that validates on the server wants the value once
 /// the user has stopped. Reporting both, distinctly, is what lets each ask for what it needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ValueChange {
     /// The value changed as the user is working: every keystroke, every drag of a slider.
-    Input,
+    Input(TextEdit),
     /// The user has settled on the value: focus left the field, the drag ended, a choice was made.
+    ///
+    /// It can include many edits, thus it has no [`TextEdit`].
     Committed,
 }
 
 impl ValueChange {
     /// The kind of event this change is delivered as.
-    pub const fn event_kind(self) -> EventKind {
+    pub const fn event_kind(&self) -> EventKind {
         match self {
-            Self::Input => EventKind::Input,
+            Self::Input(_) => EventKind::Input,
             Self::Committed => EventKind::Change,
+        }
+    }
+
+    /// The edit that made a provisional change.
+    pub const fn edit(&self) -> Option<&TextEdit> {
+        match self {
+            Self::Input(edit) => Some(edit),
+            Self::Committed => None,
         }
     }
 }
@@ -132,6 +142,34 @@ impl TextChange {
     }
 }
 
+/// One edit to a text value.
+///
+/// ```
+/// use zgui_vocab::{EditCause, Insertion, TextChange, TextEdit, ValueChange, ValueEvent};
+///
+/// // "ab" became "abc".
+/// let edit = TextEdit {
+///     cause: EditCause::Insert(Insertion::Typed),
+///     change: TextChange::new(2, 0, 1),
+///     composing: false,
+/// };
+/// let event = ValueEvent::new("abc", ValueChange::Input(edit));
+/// assert!(event.kind.edit().is_some_and(|edit| edit.cause.is_insert()));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TextEdit {
+    /// What made the change.
+    pub cause: EditCause,
+    /// Where the text changed.
+    pub change: TextChange,
+    /// Whether an input method is composing after the change.
+    ///
+    /// While it is, part of the value is provisional text that the input method can still replace.
+    /// A listener that changes the value, such as a mask or an autocomplete, waits until this is
+    /// false.
+    pub composing: bool,
+}
+
 /// What a value-change event carries.
 ///
 /// The selection travels with the value because the two are read together: an editor reacting to
@@ -147,25 +185,12 @@ pub struct ValueEvent {
     pub value: SharedString,
     /// Where the selection sits in the new value, in byte offsets.
     pub selection: Range<usize>,
-    /// Whether the change is provisional or settled.
+    /// Whether the change is provisional or settled, with the edit that made a provisional change.
     pub kind: ValueChange,
-    /// What made the value change.
-    ///
-    /// `None` when the event stands for more than one edit, as the
-    /// [`Committed`](ValueChange::Committed) change sent when focus leaves a field does.
-    pub cause: Option<EditCause>,
-    /// Where the text changed, when the control knows.
-    pub change: Option<TextChange>,
-    /// Whether an input method is composing.
-    ///
-    /// While it is, part of `value` is provisional text that the input method can still replace.
-    /// A listener that changes the value, such as a mask or an autocomplete, waits until this is
-    /// false.
-    pub composing: bool,
 }
 
 impl ValueEvent {
-    /// A change to `value` with the caret at its end without cause or range.
+    /// A change to `value` with the caret at its end.
     pub fn new(value: impl Into<SharedString>, kind: ValueChange) -> Self {
         let value = value.into();
         let end = value.len();
@@ -173,40 +198,35 @@ impl ValueEvent {
             value,
             selection: end..end,
             kind,
-            cause: None,
-            change: None,
-            composing: false,
-        }
-    }
-
-    /// The same change with `cause` as what made it.
-    pub fn with_cause(self, cause: EditCause) -> Self {
-        Self {
-            cause: Some(cause),
-            ..self
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Deletion, EditCause, Insertion, TextChange, ValueChange, ValueEvent};
+    use super::{Deletion, EditCause, Insertion, TextChange, TextEdit, ValueChange, ValueEvent};
     use crate::event::kind::EventKind;
+
+    /// One typed character at the end of "ab".
+    fn typed() -> TextEdit {
+        TextEdit {
+            cause: EditCause::Insert(Insertion::Typed),
+            change: TextChange::new(2, 0, 1),
+            composing: false,
+        }
+    }
 
     #[test]
     fn the_two_kinds_are_two_events() {
-        assert_eq!(ValueChange::Input.event_kind(), EventKind::Input);
+        assert_eq!(ValueChange::Input(typed()).event_kind(), EventKind::Input);
         assert_eq!(ValueChange::Committed.event_kind(), EventKind::Change);
     }
 
     #[test]
     fn a_new_value_puts_the_caret_at_its_end() {
-        let event = ValueEvent::new("hello", ValueChange::Input);
+        let event = ValueEvent::new("hello", ValueChange::Committed);
         assert_eq!(event.selection, 5..5);
         assert_eq!(event.value, "hello");
-        assert_eq!(event.cause, None);
-        assert_eq!(event.change, None);
-        assert!(!event.composing);
     }
 
     #[test]
@@ -228,8 +248,8 @@ mod tests {
     }
 
     #[test]
-    fn a_cause_can_be_given_to_a_new_event() {
-        let event = ValueEvent::new("x", ValueChange::Committed).with_cause(EditCause::Set);
-        assert_eq!(event.cause, Some(EditCause::Set));
+    fn only_a_provisional_change_has_an_edit() {
+        assert_eq!(ValueChange::Input(typed()).edit(), Some(&typed()));
+        assert_eq!(ValueChange::Committed.edit(), None);
     }
 }

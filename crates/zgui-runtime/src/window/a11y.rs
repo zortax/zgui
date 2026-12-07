@@ -20,7 +20,7 @@
 //! and nothing to forget.
 
 use zgui_a11y::{ActionRequest, Intent, World};
-use zgui_vocab::{EditCause, EventKind, Payload, Timestamp, ValueChange, ValueEvent};
+use zgui_vocab::{EventKind, Payload, Timestamp, ValueChange, ValueEvent};
 
 use crate::window::Window;
 
@@ -235,7 +235,7 @@ impl Window {
 
     /// Dispatches a settled value change, which is the event a control's own handler already reads.
     fn dispatch_value(&mut self, node: zgui_dom::NodeKey, value: String, timestamp: Timestamp) {
-        let event = ValueEvent::new(value, ValueChange::Committed).with_cause(EditCause::Set);
+        let event = ValueEvent::new(value, ValueChange::Committed);
         let payload = Payload::Value(event);
         self.dispatch_synthetic(node, EventKind::Change, payload, timestamp);
     }

@@ -30,7 +30,7 @@ pub use crate::event::payload::pointer::{
 pub use crate::event::payload::scroll::ScrollEvent;
 pub use crate::event::payload::text::TextEvent;
 pub use crate::event::payload::value::{
-    Deletion, EditCause, Insertion, TextChange, ValueChange, ValueEvent,
+    Deletion, EditCause, Insertion, TextChange, TextEdit, ValueChange, ValueEvent,
 };
 pub use crate::event::payload::wheel::{ScrollDelta, ScrollPhase, WheelEvent};
 

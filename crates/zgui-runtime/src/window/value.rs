@@ -29,10 +29,10 @@ impl Window {
     /// movement has left it. The event also carries the edit's cause, its range and whether an
     /// input method is composing.
     pub(crate) fn report_input(&mut self, node: NodeKey, edited: Edited, timestamp: Timestamp) {
-        let Some(value) = edited.value else {
+        let Some(changed) = edited.changed else {
             return;
         };
-        let value = SharedString::from(value);
+        let value = SharedString::from(changed.value);
         // Clamped, because the range travels with the value and a listener slices one with the
         // other: an offset past the end is a panic in a handler that did nothing wrong.
         let end = value.len();
@@ -46,10 +46,7 @@ impl Window {
         let event = ValueEvent {
             value,
             selection,
-            kind: ValueChange::Input,
-            cause: edited.cause,
-            change: edited.change,
-            composing: edited.composing,
+            kind: ValueChange::Input(changed.edit),
         };
         self.report_value(node, event, timestamp);
     }
@@ -83,7 +80,12 @@ mod tests {
         // The mapping this module relies on to pick which event to send. Written down here as
         // well, because a value change delivered as the wrong kind reaches listeners registered
         // for the other one and no assertion about the payload would notice.
-        assert_eq!(ValueChange::Input.event_kind(), EventKind::Input);
+        let edit = zgui_vocab::TextEdit {
+            cause: zgui_vocab::EditCause::Set,
+            change: zgui_vocab::TextChange::new(0, 0, 0),
+            composing: false,
+        };
+        assert_eq!(ValueChange::Input(edit).event_kind(), EventKind::Input);
         assert_eq!(ValueChange::Committed.event_kind(), EventKind::Change);
     }
 }
