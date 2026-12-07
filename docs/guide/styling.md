@@ -154,6 +154,29 @@ root rather than a rebuild of anything.
 Colour scheme is available to sheets as a media feature as well, so a component can respond to the
 desktop's preference without an application wiring anything.
 
+## Scrollbars
+
+An application sets the scrollbar mode once, with `App::with_scrollbars`. Classic bars (the
+default) each have a gutter that layout reserves. Overlay bars take no space: they are drawn over
+the content, show while the container scrolls or while the pointer is over a bar, and hide after a
+delay.
+
+```rust
+App::new().with_scrollbars(Scrollbars::overlay().width(10.0).hide_after(Duration::from_secs(1)))
+```
+
+Sheets use the CSS scrollbar properties on a scroll container:
+
+| Property | Values | Effect |
+|---|---|---|
+| `scrollbar-color` | `auto`, or a thumb colour and a track colour | Inherited. `--zgui-scrollbar-thumb` and `--zgui-scrollbar-track` set one part each and win over it. |
+| `scrollbar-width` | `auto`, `thin`, `none` | The width the application states, its thin width, or no bars. A box with `none` still scrolls. |
+| `scrollbar-gutter` | `auto`, `stable`, `stable both-edges` | Classic bars only: keeps the gutter when nothing overflows. `both-edges` adds the same width as padding on the other side. |
+
+The engine does not parse these three names, so the framework renames them to `--zgui-scrollbar-*`
+custom properties before a parse. The user-agent sheet registers the width and the gutter with
+`@property` as not inherited.
+
 ## Where the boundary is
 
 Parity here means parity with **what the style engine and the vector stack actually support**. That

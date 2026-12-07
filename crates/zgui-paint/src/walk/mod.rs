@@ -113,6 +113,8 @@ pub struct PaintInput<'a> {
     pub scale: f32,
     /// How a scrollbar is painted.
     pub scrollbars: ScrollbarPaint,
+    /// How visible each scroll container's overlay bars are.
+    pub overlay_alpha: &'a dyn crate::emit::scrollbar::OverlayAlpha,
     /// Whether to record which fragments were emitted, for the completeness oracle.
     ///
     /// Off by default, because a frame that is not being audited should not pay a push per
@@ -166,6 +168,7 @@ impl<'a> PaintInput<'a> {
             opaque_surface: true,
             scale: 1.0,
             scrollbars: crate::emit::scrollbar::default_paint(),
+            overlay_alpha: &crate::emit::scrollbar::AllShown,
             record_emitted: false,
             verify_replays: zgui_layout::invariants::enabled(),
             placements: None,
@@ -298,6 +301,7 @@ struct WalkScratch {
     alpha: Vec<f32>,
     opaque: Vec<bool>,
     outlines: Vec<Option<(FragKey, PaintStyleRef, Option<OwnedPaints>)>>,
+    overlays: Vec<Option<PaintStyleRef>>,
     decorations: Decorations,
     text_fills: TextFills,
     named: Vec<AtlasKey>,
@@ -313,6 +317,7 @@ impl WalkScratch {
         self.alpha.clear();
         self.opaque.clear();
         self.outlines.clear();
+        self.overlays.clear();
         self.decorations.clear();
         self.text_fills.clear();
         self.named.clear();
@@ -381,6 +386,7 @@ impl Painter {
             alpha: scratch.alpha,
             opaque: scratch.opaque,
             outlines: scratch.outlines,
+            overlays: scratch.overlays,
             decorations: scratch.decorations,
             text_fills: scratch.text_fills,
             named: scratch.named,
@@ -395,6 +401,7 @@ impl Painter {
             alpha,
             opaque,
             outlines,
+            overlays,
             decorations,
             text_fills,
             named,
@@ -408,6 +415,7 @@ impl Painter {
             alpha,
             opaque,
             outlines,
+            overlays,
             decorations,
             text_fills,
             named,
@@ -533,6 +541,9 @@ struct Pass<'a, 'b> {
     /// One entry for each entered box, innermost last: its first fragment, its lowered style and
     /// its owned paints when the box has an outline, or `None`.
     outlines: Vec<Option<(FragKey, PaintStyleRef, Option<OwnedPaints>)>>,
+    /// One entry for each entered box, innermost last: its lowered style when the box draws
+    /// overlay bars, which are drawn after its descendants, or `None`.
+    overlays: Vec<Option<PaintStyleRef>>,
     /// The text decorations contributed by the boxes still on the walk.
     decorations: Decorations,
     /// The ramps contributed by the boxes still on the walk, for the text inside them.
@@ -1136,6 +1147,48 @@ impl Pass<'_, '_> {
     }
 }
 
+impl Pass<'_, '_> {
+    /// Draws the overlay bars of `key` over its content, faded as the window says.
+    ///
+    /// Drawn directly every frame the damage reaches them, as the outline is, rather than kept in a
+    /// paint record: their opacity changes over time while their geometry stands.
+    fn overlay_bars(&mut self, store: &LayoutStore, key: BoxKey, style_ref: PaintStyleRef) {
+        let Some(container) = store.get(key).and_then(|node| node.source) else {
+            return;
+        };
+        let alpha = self.input.overlay_alpha.alpha(container) * self.alpha();
+        let Some(entry) = self.painter.styles.get(style_ref) else {
+            return;
+        };
+        let paint =
+            crate::emit::scrollbar::resolve(self.input.scrollbars, &entry.scrollbar).faded(alpha);
+        for &frag in store.fragments_of_box(key) {
+            let Some(fragment) = store.fragment(frag) else {
+                continue;
+            };
+            let FragmentKind::Scrollbar { part, .. } = fragment.kind else {
+                continue;
+            };
+            if !self.reaches(self.anchored(fragment, fragment.ink)) {
+                continue;
+            }
+            if alpha > 0.0 {
+                self.report.primitives += crate::emit::scrollbar::emit(
+                    self.scene,
+                    part,
+                    fragment.border_box,
+                    paint,
+                    fragment.clip,
+                    crate::lower::transform::of(fragment),
+                );
+            }
+            if self.input.record_emitted {
+                self.report.emitted.push(frag);
+            }
+        }
+    }
+}
+
 /// The parts of nested inline boxes a line paints, in tree order.
 ///
 /// Empty for every fragment that is not a line carrying [`FragmentFlags::INLINE_EFFECTS`].
@@ -1301,7 +1354,18 @@ impl stacking::Visitor for Pass<'_, '_> {
         // declared on the heading and the line boxes belong to an anonymous box under it.
         self.text_fills.enter(&node.style, style.text_fill.as_ref());
 
+        // Overlay bars lie over the content, so they are drawn in `leave`, after the descendants.
+        let overlay = store.overlay_bars(key);
+        let overlays = overlay.width.0 > 0.0 || overlay.height.0 > 0.0;
+        self.overlays.push(overlays.then_some(style_ref));
         for &frag in store.fragments_of_box(key) {
+            if overlays
+                && store
+                    .fragment(frag)
+                    .is_some_and(|it| matches!(it.kind, FragmentKind::Scrollbar { .. }))
+            {
+                continue;
+            }
             self.paint(frag, style_ref, anim, owned);
         }
         true
@@ -1326,6 +1390,9 @@ impl stacking::Visitor for Pass<'_, '_> {
             let mut emission = self.emission(fragment, &style, &[], None, &[]);
             emission.box_placement.owned = owned.map(|owned| (PropertyOwner::of(key), owned));
             self.report.primitives += order::outline(self.scene, &emission);
+        }
+        if let Some(style_ref) = self.overlays.pop().flatten() {
+            self.overlay_bars(store, key, style_ref);
         }
         self.alpha.pop();
         self.opaque.pop();

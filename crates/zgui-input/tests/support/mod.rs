@@ -243,6 +243,7 @@ impl Fixture {
             spatial: &self.spatial,
             scale: Scale::<Css, Device>::new(1.0),
             filter,
+            overlay_shown: &|_| true,
         }
     }
 

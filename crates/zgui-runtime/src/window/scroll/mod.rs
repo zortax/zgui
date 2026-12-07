@@ -22,6 +22,7 @@ mod asked;
 mod bar;
 mod extent;
 mod frozen;
+pub(crate) mod overlay;
 pub(crate) mod shift;
 
 use zgui_dom::NodeKey;
@@ -545,6 +546,7 @@ impl Window {
             spatial: &self.scene.spatial,
             scale: Scale::new(self.scale),
             filter: &filter,
+            overlay_shown: &|_| false,
         };
         let point = zgui_geom::Point::new(
             zgui_geom::DevicePx(at.x.0 * self.scale),
@@ -681,6 +683,12 @@ impl Window {
         // at paint time, which is well after this, and this is the only place the frame's own
         // movements are enumerated.
         self.scrolled_this_frame.extend_from_slice(&moved);
+        if self.scrollbars.is_overlay() {
+            let now = self.clock.now();
+            for scrolled in &moved {
+                self.overlay.scrolled(scrolled.container, now);
+            }
+        }
         let scale = Scale::new(self.scale);
         for scrolled in moved {
             let (node, payload) = {

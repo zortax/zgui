@@ -78,6 +78,7 @@ impl Window {
                     spatial: &self.scene.spatial,
                     scale: zgui_geom::Scale::new(self.scale),
                     filter: &filter,
+                    overlay_shown: &|_| false,
                 };
                 world.chain_at(Point::new(
                     zgui_geom::DevicePx(position.x.0 * self.scale),

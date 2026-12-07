@@ -389,6 +389,11 @@ impl Router {
         }
     }
 
+    /// A scroll container whose bar a pointer is holding, if one is.
+    pub fn held_bar(&self) -> Option<zgui_dom::NodeKey> {
+        self.bars.any()
+    }
+
     /// What this event did to the scrollbars, and what they ask for in return.
     ///
     /// The drag is computed from where the pointer is now and the grab it started with, never from

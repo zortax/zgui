@@ -62,6 +62,34 @@ fn overlay_track(port: &Scrollport, axis: Axis) -> Rect<DevicePx, Device> {
     }
 }
 
+/// The strips overlay bars of `overlay` thickness cover along the edges of `padding_box`.
+///
+/// Each strip runs the whole edge, so it also covers the place a thumb of either bar can be.
+pub fn overlay_strips(
+    padding_box: Rect<DevicePx, Device>,
+    overlay: Size<DevicePx, Device>,
+) -> impl Iterator<Item = Rect<DevicePx, Device>> {
+    let vertical = (overlay.width.0 > 0.0).then(|| {
+        Rect::from_corners(
+            Point::new(
+                DevicePx(padding_box.right().0 - overlay.width.0),
+                padding_box.top(),
+            ),
+            Point::new(padding_box.right(), padding_box.bottom()),
+        )
+    });
+    let horizontal = (overlay.height.0 > 0.0).then(|| {
+        Rect::from_corners(
+            Point::new(
+                padding_box.left(),
+                DevicePx(padding_box.bottom().0 - overlay.height.0),
+            ),
+            Point::new(padding_box.right(), padding_box.bottom()),
+        )
+    });
+    vertical.into_iter().chain(horizontal)
+}
+
 /// Where the thumb on `axis` sits, and nothing when the content cannot move.
 ///
 /// The thumb travels over the track less the corner: an end-stop a person cannot reach by

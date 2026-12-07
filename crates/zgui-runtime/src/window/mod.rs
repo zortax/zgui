@@ -466,6 +466,8 @@ pub struct Window {
     text_antialiasing: text_aa::TextAntialiasing,
     /// How it shows its scrollbars.
     scrollbars: crate::Scrollbars,
+    /// When each scroll container's overlay bars show and hide.
+    overlay: crate::window::scroll::overlay::OverlayBars,
     /// The stripe order the last frame drew per-channel text coverage for, or `None` when it drew
     /// one coverage for each pixel.
     subpixel_order: Option<zgui_render::SubpixelOrder>,
@@ -831,6 +833,7 @@ impl Window {
             translucent: false,
             text_antialiasing: text_aa::TextAntialiasing::default(),
             scrollbars: crate::Scrollbars::classic(),
+            overlay: Default::default(),
             subpixel_order: None,
             occluded: false,
             surface_focused: true,

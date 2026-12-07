@@ -541,6 +541,8 @@ impl Window {
         // that is drawn once and then never changes again.
         mark("f.caret");
         self.plan_caret(now);
+        // The same reason as the caret: an overlay bar that fades moves no fragment.
+        self.plan_overlay_bars(now);
         // After layout and the caret plan, before paint emission: the embed host binds producers
         // to laid-out boxes, attaches whatever they presented, and absorbs the damage the emit
         // walk below is gated on. See the `embed` module for the whole argument.
@@ -784,6 +786,10 @@ impl Window {
         // probe is the only thing that finds out the compositor came back without an event saying
         // so.
         let retry = self.retry_after.filter(|_| !self.occluded);
+        // When shown overlay bars start to fade, excluded on a hidden surface as the blink is.
+        let fade = (!(self.occluded || self.starved))
+            .then(|| self.overlay.next_fade(now, self.scrollbars.hide_delay()))
+            .flatten();
         let render = [
             animation,
             timer,
@@ -793,6 +799,7 @@ impl Window {
             hold,
             held,
             retry,
+            fade,
         ]
         .into_iter()
         .flatten()
@@ -903,6 +910,10 @@ impl Window {
         // An embedded producer that asked to run every refresh is an animation by any measure the
         // cadence cares about: it wants the next vsync, and it stops wanting it by not asking.
         if self.embed_animating {
+            return true;
+        }
+        // A fade of overlay scrollbars wants every refresh until it ends.
+        if self.overlay.is_fading() {
             return true;
         }
         // A pending frame callback is one by the same measure: it asked for the next frame, and
@@ -1594,6 +1605,7 @@ impl Window {
                 spatial: &self.scene.spatial,
                 scale: zgui_geom::Scale::new(self.scale),
                 filter: &filter,
+                overlay_shown: &|_| false,
             };
             self.router.rehit(&world)
         };
@@ -1750,7 +1762,9 @@ impl Window {
             // rather than the one being composed, which is the same reading the damage rectangles
             // for those marks were absorbed under.
             let placements = self.host.placements();
+            let overlay_alpha = crate::window::scroll::overlay::Planned(&self.overlay);
             let input = PaintInput {
+                overlay_alpha: &overlay_alpha,
                 scale: self.scale,
                 capabilities,
                 glyphs: &content,
