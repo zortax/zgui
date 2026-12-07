@@ -32,6 +32,12 @@
 pub const USER_AGENT_SHEET: &str = r#"
 * { box-sizing: border-box; }
 
+/* The scrollbar properties this engine does not parse, under the names a sheet's `scrollbar-width`
+   and `scrollbar-gutter` are renamed to. CSS does not inherit them, so neither does this. The
+   colour inherits in CSS, so it stays an ordinary custom property. */
+@property --zgui-scrollbar-width { syntax: "*"; inherits: false; }
+@property --zgui-scrollbar-gutter { syntax: "*"; inherits: false; }
+
 :root {
     display: block;
     width: 100%;

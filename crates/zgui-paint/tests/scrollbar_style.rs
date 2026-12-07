@@ -76,3 +76,29 @@ fn the_custom_properties_set_the_thumb_and_the_track() {
     );
     assert!(style_of(&harness, "mark").scrollbar.colors.is_none());
 }
+
+#[test]
+fn scrollbar_color_sets_both_parts_and_a_framework_property_wins_over_it() {
+    let harness = Harness::new(
+        tree(),
+        &sheet(
+            ":root { scrollbar-color: rgb(255, 0, 0) rgb(0, 0, 255) }
+             column { --zgui-scrollbar-thumb: rgb(0, 255, 0) }",
+        ),
+    );
+    let colors = style_of(&harness, "column")
+        .scrollbar
+        .colors
+        .expect("the colours were read");
+    assert_eq!(
+        colors.thumb.map(|c| c.to_premultiplied_srgb()),
+        Some([0.0, 1.0, 0.0, 1.0])
+    );
+    assert_eq!(
+        colors.track.map(|c| c.to_premultiplied_srgb()),
+        Some([0.0, 0.0, 1.0, 1.0]),
+        "the track inherits from scrollbar-color"
+    );
+    let harness = Harness::new(tree(), &sheet("column { scrollbar-color: auto }"));
+    assert!(style_of(&harness, "column").scrollbar.colors.is_none());
+}

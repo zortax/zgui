@@ -235,6 +235,16 @@ pub fn translate(
     let paint = paint_key::paint_key(style, record.pseudos);
     let key = store.key_of(node);
     let a11y = a11y_key::a11y_key(store, node, style);
+    // The engine reports a custom property change as a repaint. The scrollbar width and gutter
+    // are custom properties that move layout, so a change of either is a relayout here.
+    if store
+        .columns()
+        .paint_key
+        .get(key)
+        .is_some_and(|before| scrollbar_layout_moved(&before.style, style))
+    {
+        out.mark(node, Dirty::RELAYOUT);
+    }
     let before = store.columns_mut().paint_key.insert(key, held);
     let previous = before
         .as_ref()
@@ -277,6 +287,18 @@ pub fn translate(
     {
         out.mark(node, Dirty::A11Y);
     }
+}
+
+/// Whether `scrollbar-width` or `scrollbar-gutter` differs between two styles of one element.
+///
+/// Both are registered as not inherited, so they are in the non-inherited map, and a style whose
+/// map did not change is answered without a lookup.
+fn scrollbar_layout_moved(old: &zgui_css::ComputedStyle, new: &zgui_css::ComputedStyle) -> bool {
+    use zgui_css::values::scrollbar::{GUTTER, WIDTH};
+    if old.custom_properties().non_inherited == new.custom_properties().non_inherited {
+        return false;
+    }
+    WIDTH.text(old) != WIDTH.text(new) || GUTTER.text(old) != GUTTER.text(new)
 }
 
 #[cfg(test)]

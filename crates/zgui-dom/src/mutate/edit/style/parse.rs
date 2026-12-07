@@ -37,8 +37,10 @@ fn base_url() -> UrlExtraData {
 /// Invalid declarations are dropped and the valid ones survive, exactly as they would in a
 /// stylesheet.
 pub(crate) fn attribute(css: &str) -> PropertyDeclarationBlock {
+    // The engine drops the scrollbar properties; their custom properties survive the parse.
+    let css = zgui_css::values::scrollbar::rename_declarations(css);
     parse_style_attribute(
-        css,
+        &css,
         &base_url(),
         None,
         QuirksMode::NoQuirks,

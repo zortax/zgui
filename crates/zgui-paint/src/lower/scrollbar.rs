@@ -1,9 +1,10 @@
 //! What a scroll container's style says about its scrollbars.
 //!
 //! Two inputs. The inherited `color-scheme` picks the light or the dark default paint, so a dark
-//! theme on a light desktop gets a thumb that shows on its own background. The custom properties
-//! [`THUMB`] and [`TRACK`] replace the default colours, the way `--zgui-fill` replaces a drawing's
-//! fill.
+//! theme on a light desktop gets a thumb that shows on its own background. `scrollbar-color`
+//! replaces the default colours of both parts. The custom properties [`THUMB`] and [`TRACK`]
+//! replace the colour of one part each, the way `--zgui-fill` replaces a drawing's fill, and win
+//! over `scrollbar-color`.
 //!
 //! Only a scroll container reads either. Every other box lowers to the default, which keeps the
 //! lowering of an ordinary box independent of both.
@@ -64,8 +65,10 @@ pub fn of(style: &ComputedStyle) -> ScrollbarStyle {
     if !zgui_layout::scroll_region::is_scroll_container(style) {
         return ScrollbarStyle::default();
     }
-    let thumb = custom::color(style, THUMB);
-    let track = custom::color(style, TRACK);
+    // `scrollbar-color` names both parts; the framework property of each part wins over it.
+    let standard = zgui_css::values::scrollbar::color(style);
+    let thumb = custom::color(style, THUMB).or(standard.map(|(thumb, _)| thumb));
+    let track = custom::color(style, TRACK).or(standard.map(|(_, track)| track));
     ScrollbarStyle {
         scheme: scheme_of(style.get_inherited_ui().color_scheme.bits),
         colors: (thumb.is_some() || track.is_some())

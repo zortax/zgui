@@ -81,6 +81,8 @@ impl Edit<'_> {
         property: &str,
         value: Option<&str>,
     ) -> Option<bool> {
+        // The engine drops the scrollbar properties, so they are written as their custom ones.
+        let property = zgui_css::values::scrollbar::renamed(property);
         let id = parse::property_id(property)?;
         let store = self.store();
         let key = store.key_of(node);

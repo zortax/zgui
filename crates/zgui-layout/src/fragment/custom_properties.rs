@@ -27,6 +27,8 @@ impl CustomProperties {
     const FILTER: u8 = 1 << 2;
     const BACKDROP_FILTER: u8 = 1 << 3;
     const CORNER_SHAPE: u8 = 1 << 4;
+    /// `scrollbar-width` or `scrollbar-gutter`, which move layout.
+    const SCROLLBAR_LAYOUT: u8 = 1 << 5;
     const EFFECTS: u8 = Self::SHADER | Self::SHAPE | Self::FILTER | Self::BACKDROP_FILTER;
 
     /// The properties `style` declares.
@@ -41,6 +43,8 @@ impl CustomProperties {
                 &crate::fragment::corner::CORNER_SHAPE_PROPERTY,
                 Self::CORNER_SHAPE,
             ),
+            (&zgui_css::values::scrollbar::WIDTH, Self::SCROLLBAR_LAYOUT),
+            (&zgui_css::values::scrollbar::GUTTER, Self::SCROLLBAR_LAYOUT),
         ] {
             if property.is_declared(style) {
                 bits |= bit;
