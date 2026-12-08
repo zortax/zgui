@@ -62,7 +62,8 @@ impl Window {
     ///
     /// A touchpad gesture that reports its phases goes to [`zgui_scroll::Scroller::drag_by`]
     /// instead: it latches to one container and holds its stretch while the fingers are down.
-    /// `at` is the event's own stamp, which the gesture measures its speed with.
+    /// `at` is the event's own stamp, which the gesture measures its speed with. On a platform
+    /// that sends no momentum, the lift hands the container the speed of the gesture.
     pub(crate) fn scroll_by(
         &mut self,
         container: NodeKey,
@@ -101,7 +102,12 @@ impl Window {
                 }
                 ScrollPhase::Ended if scroller.is_touching() => {
                     let touched = scroller.drag_by(&layout, &chain, moved_by, at, stretch);
-                    (touched, !scroller.lift().is_empty())
+                    if settings.inertia.framework_coasts() {
+                        let returning = !scroller.release(&layout, at).is_empty();
+                        (touched, returning || scroller.is_animating())
+                    } else {
+                        (touched, !scroller.lift().is_empty())
+                    }
                 }
                 _ => {
                     let returning = discrete && !scroller.forget_gesture().is_empty();
@@ -128,7 +134,8 @@ impl Window {
     /// The end of a gesture always lets go of its edges, even over nothing that scrolls or when a
     /// listener refused the default: an edge held after the fingers lift stays stretched for ever.
     /// When the default was `allowed` and found no container, a gesture that is latched keeps
-    /// moving its container, because the pointer may leave a container while a gesture moves it.
+    /// moving its container, because the pointer may leave a container while a gesture moves it,
+    /// and the lift carries it on as it would over the container.
     pub(crate) fn scroll_without_default(
         &mut self,
         wheel: &WheelEvent,
@@ -137,8 +144,20 @@ impl Window {
     ) {
         let latched = self.scroll.borrow().latched();
         match wheel.phase {
-            ScrollPhase::Ended if !self.scroll.borrow_mut().lift().is_empty() => {
-                self.request_scroll_frame();
+            ScrollPhase::Ended => {
+                let coasts = allowed && self.scroll_settings().inertia.framework_coasts();
+                let returning = {
+                    let layout = self.layout.borrow();
+                    let mut scroller = self.scroll.borrow_mut();
+                    if coasts {
+                        scroller.release(&layout, at.since_origin())
+                    } else {
+                        scroller.lift()
+                    }
+                };
+                if !returning.is_empty() || (coasts && self.is_scrolling()) {
+                    self.request_scroll_frame();
+                }
             }
             ScrollPhase::Started if allowed => self.scroll.borrow_mut().touch(&[]),
             ScrollPhase::Moved | ScrollPhase::Momentum if allowed => {
