@@ -115,6 +115,9 @@ impl Window {
             // Each event and the events it causes carry the moment the platform stamped it. Events
             // without a stamp carry the frame's moment.
             let stamp = queued.event.timestamp().unwrap_or(timestamp);
+            // An element can leave the document after the last frame checked focus, and a key
+            // routed to it would reach nothing.
+            self.drop_focus_that_went(stamp);
             self.dispatch_one(&queued.event, &queued.samples, stamp);
             if position < last {
                 owed |= self.settle_between_events(stamp);
