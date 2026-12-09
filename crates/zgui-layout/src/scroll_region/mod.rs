@@ -64,10 +64,21 @@ impl ScrollRegion {
     ///
     /// Content smaller than its scrollport cannot be scrolled at all, and the limit is zero rather
     /// than a negative number so that clamping an offset to it is one comparison.
+    ///
+    /// The limit is rounded to a whole device pixel. Box edges are put on whole device pixels after
+    /// the layout pass, so a region read before that still gets a limit on the grid.
     pub fn limit(&self) -> Point<DevicePx, Device> {
         Point::new(
-            DevicePx((self.content.width.0 - self.scrollport.size.width.0).max(0.0)),
-            DevicePx((self.content.height.0 - self.scrollport.size.height.0).max(0.0)),
+            DevicePx(
+                (self.content.width.0 - self.scrollport.size.width.0)
+                    .round()
+                    .max(0.0),
+            ),
+            DevicePx(
+                (self.content.height.0 - self.scrollport.size.height.0)
+                    .round()
+                    .max(0.0),
+            ),
         )
     }
 

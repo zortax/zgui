@@ -296,3 +296,64 @@ fn a_surface_that_halves_its_ratio_leaves_the_reader_inside_the_document() {
         "the reader was at the end of the document and is now {after} of {limit_after}"
     );
 }
+
+/// A scroll a view asks for is carried out between the layout pass and the pass that puts the
+/// content on whole device pixels. A scroll to the end must still land on the end the content has
+/// once it is on the grid.
+#[test]
+fn a_scroll_to_the_end_of_fractional_content_lands_on_the_end() {
+    use zgui_reactive::prelude::{Get, Set};
+    use zgui_view::{IntoView, View, ViewHost};
+
+    let grown = zgui_reactive::RwSignal::new(false);
+    let mut harness = support::app_with_text(
+        "scroll { display: block; width: 400px; height: 100px; overflow: scroll }
+         .tall { display: block; height: 300% }
+         .tall.grown { height: 310.6% }",
+        move |cx: &mut zgui_view::BuildCx<'_>| {
+            Box::new(
+                zgui_elements::column()
+                    .child(
+                        zgui_elements::scroll().child(
+                            zgui_elements::column()
+                                .class("tall")
+                                .class_toggle(zgui_interned::ClassName::new("grown"), move || {
+                                    grown.get()
+                                }),
+                        ),
+                    )
+                    .into_view()
+                    .build(cx),
+            )
+        },
+    );
+    harness.settle(8);
+    let element = {
+        let window = window(&harness);
+        let layout = window.layout().borrow();
+        layout
+            .keys()
+            .into_iter()
+            .find(|key| {
+                zgui_layout::scroll_region::region_of(&layout, *key)
+                    .is_some_and(|region| region.limit().y.0 > 0.0)
+            })
+            .and_then(|key| layout.node(key).source)
+            .expect("a scrolled container")
+    };
+
+    grown.set(true);
+    window(&harness).host().scroll_to(
+        zgui_view_dom::id::to_view(element),
+        zgui_view::ScrollTarget::Offset(Point::new(DevicePx(0.0), DevicePx(f32::MAX))),
+        zgui_view::ScrollBehavior::Instant,
+    );
+    harness.settle(8);
+    let (at, limit, _) = scrolled_container(&harness);
+    assert_eq!(
+        at,
+        limit,
+        "the scroll to the end landed {} short of it",
+        limit - at
+    );
+}
