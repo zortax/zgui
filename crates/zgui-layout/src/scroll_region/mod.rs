@@ -5,6 +5,7 @@
 //! has been scrolled is state that changes many times a second and must never re-enter layout, so
 //! it is supplied to the fragment pass from outside and composed in there.
 
+pub mod anchor;
 pub mod auto;
 pub mod bar;
 pub mod gutter;

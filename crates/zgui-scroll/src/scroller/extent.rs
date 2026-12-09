@@ -28,8 +28,9 @@
 //!   who was at the bottom of a document to halfway down it, which is the same jump the clamp
 //!   exists to prevent, in the other direction.
 //!
-//! Clamping is deliberately the *only* correction. A container that is legal where it stands is
-//! left exactly where it stands, whatever else the resize did to the document around it.
+//! Clamping is the only correction made here. Content that changes size above the scrollport is
+//! a different case: [`Scroller::shift`] moves the offset with the content, so the reader keeps
+//! the same content on the screen.
 //!
 //! # Where each is answered
 //!

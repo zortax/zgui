@@ -37,6 +37,8 @@ pub const USER_AGENT_SHEET: &str = r#"
    colour inherits in CSS, so it stays an ordinary custom property. */
 @property --zgui-scrollbar-width { syntax: "*"; inherits: false; }
 @property --zgui-scrollbar-gutter { syntax: "*"; inherits: false; }
+/* `overflow-anchor`, renamed the same way. CSS does not inherit it either. */
+@property --zgui-overflow-anchor { syntax: "*"; inherits: false; }
 
 :root {
     display: block;
