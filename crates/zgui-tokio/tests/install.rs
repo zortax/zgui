@@ -155,3 +155,13 @@ fn an_mpsc_receiver_delivers_every_message_on_the_ui_thread() {
     assert_eq!(seen.load(Ordering::SeqCst), 5);
     node.unmount();
 }
+
+#[test]
+fn work_entered_through_the_poll_context_sees_the_runtime() {
+    let _waker = runtime();
+    let entered = zgui_reactive::in_poll_context(|| tokio::runtime::Handle::try_current().is_ok());
+    assert!(
+        entered,
+        "a listener entered this way could not reach the runtime"
+    );
+}
