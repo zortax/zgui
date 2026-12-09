@@ -915,13 +915,10 @@ impl Window {
         }
     }
 
-    /// Moves focus, writing the state bits that decide whether a ring is shown.
+    /// Moves focus off the element that held it when that element is no longer in the document.
     ///
-    /// Leaving a field that was typed into announces its value as settled, once, which is the
-    /// moment a form validates on. It is announced *after* focus has moved, so a handler that
-    /// reads what holds focus sees the answer the user's own action produced rather than the one
-    /// they were leaving.
-    /// Clears focus when the element that held it is no longer in the document.
+    /// While a modal surface holds the keyboard, focus goes to the surface's first focusable
+    /// element, so the surface's keys keep working. Otherwise nothing has focus.
     ///
     /// A node a view detached is still in the arena for a while, so the flag answers rather than
     /// the slot: a key aimed at a detached node runs listeners whose scope is already gone.
@@ -941,9 +938,30 @@ impl Window {
         if held {
             return;
         }
-        self.move_focus(None, zgui_input::FocusSource::Script, timestamp);
+        let inside = self.first_in_modal_trap();
+        self.move_focus(inside, zgui_input::FocusSource::Script, timestamp);
     }
 
+    /// The first focusable element of the innermost trap that focuses itself, if one is installed.
+    fn first_in_modal_trap(&self) -> Option<zgui_dom::NodeKey> {
+        let (root, options) = self.host.active_trap()?;
+        if !options.auto_focus {
+            return None;
+        }
+        let root = zgui_view_dom::id::to_document(root)?;
+        let document = self.document.borrow();
+        let layout = self.layout.borrow();
+        zgui_input::focus::order::focusables(document.store(), Some(&layout), root)
+            .first()
+            .copied()
+    }
+
+    /// Moves focus, writing the state bits that decide whether a ring is shown.
+    ///
+    /// Leaving a field that was typed into announces its value as settled, once, which is the
+    /// moment a form validates on. It is announced *after* focus has moved, so a handler that
+    /// reads what holds focus sees the answer the user's own action produced rather than the one
+    /// they were leaving.
     pub(crate) fn move_focus(
         &mut self,
         node: Option<zgui_dom::NodeKey>,

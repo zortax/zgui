@@ -3,6 +3,9 @@
 //! A dialog opened while another one is open is drawn over it and takes the presses, whichever of
 //! the two was written first. A settings dialog opened by a shortcut over a picture viewer is the
 //! case: the settings dialog is written earlier in the page.
+//!
+//! A toast over a dialog takes a press without closing the dialog. When the toast goes, focus goes
+//! back into the dialog, so its keys keep working.
 
 mod desktop;
 
@@ -78,4 +81,58 @@ fn a_dialog_opened_over_another_is_drawn_over_it_and_takes_its_presses() {
         second.get_untracked(),
         "Escape closed the dialog under it too"
     );
+}
+
+/// Pushes a toast with an "Open" action that counts its runs into `ran`.
+#[component]
+fn Announce(ran: RwSignal<u32, LocalStorage>) -> impl IntoView {
+    if let Some(toasts) = zgui_ui::toast::use_toaster() {
+        toasts.push(
+            zgui_ui::toast::Toast::new("Saved")
+                .persistent()
+                .action("Open", move || ran.update(|count| *count += 1)),
+        );
+    }
+    ""
+}
+
+#[test]
+fn focus_returns_to_the_dialog_after_a_press_on_a_toast_over_it() {
+    type Signals = Rc<RefCell<Option<(RwSignal<bool, LocalStorage>, RwSignal<u32, LocalStorage>)>>>;
+    let built: Signals = Rc::default();
+    let handed = Rc::clone(&built);
+    let mut stage = Stage::open(".page { padding: 24px }", move || {
+        let open = RwSignal::new_local(true);
+        let ran = RwSignal::new_local(0_u32);
+        *handed.borrow_mut() = Some((open, ran));
+        view! { ThemeProvider { Toaster { column(class = "page") {
+            Dialog(open = open) {
+                DialogContent {
+                    DialogTitle {"Picture"}
+                    Button {"Save"}
+                }
+            }
+            Announce(ran = ran)
+        } } } }
+    });
+    let (open, ran) = built.borrow().expect("the view was built");
+    stage.settle();
+
+    stage.click_saying("Open");
+    // The toast plays its exit animation and goes.
+    stage.hold(std::time::Duration::from_millis(600));
+    assert_eq!(ran.get_untracked(), 1, "the toast's action did not run");
+    assert!(
+        open.get_untracked(),
+        "the press on the toast closed the dialog"
+    );
+    assert_eq!(
+        stage.focused_text(),
+        "Save",
+        "focus did not return to the dialog when the toast went"
+    );
+
+    stage.key(NamedKey::Escape);
+    stage.settle();
+    assert!(!open.get_untracked(), "Escape did not reach the dialog");
 }
