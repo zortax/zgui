@@ -81,10 +81,12 @@ pub fn ModalSurface(
     let attrs = StoredValue::new_local(attrs);
     let children = StoredValue::new_local(children);
 
+    // The portal is built on each opening, so its content goes to the end of the band and is
+    // drawn over every surface on the band that opened before it.
     view! {
-        Portal(layer = {at.layer()}) {
-            Elevated(at = at) {
-                Presence(present = open, surface = {state.content()}) {
+        Presence(present = open, surface = {state.content()}) {
+            Portal(layer = {at.layer()}) {
+                Elevated(at = at) {
                     if move || scrim {
                         Scrim()
                     } else {}
