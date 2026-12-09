@@ -1,9 +1,29 @@
-error: a condition is re-read when what it reads changes, so `if` takes a closure
+error[E0277]: `bool` is read once, so a view built from it never changes
+  --> tests/ui/flow_condition_is_a_name.rs:10:24
+   |
+10 |     let _ = view! { if open { "shown" } };
+   |                        ^^^^ a value where a view needs a closure
+   |
+   = help: the trait `Fn()` is not implemented for `bool`
+   = note: write `move || …` around the expression, or pass a closure
+   = note: required for `bool` to implement `Reactive<_>`
+note: required by a bound in `reactive`
+  --> $WORKSPACE/crates/zgui-view/src/flow/head.rs
+   |
+   | pub fn reactive<T>(head: impl Reactive<T>) -> impl Fn() -> T {
+   |                               ^^^^^^^^^^^ required by this bound in `reactive`
 
-       note: `chosen` may already be a closure; if it is, write `Show(when = chosen) { … }`
-       note: `if` is written as `Show`, so the view needs `Show` in scope
-       help: write `if move || chosen`
- --> tests/ui/flow_condition_is_a_name.rs:9:24
-  |
-9 |     let _ = view! { if chosen { "shown" } };
-  |                        ^^^^^^
+error[E0277]: expected a `Fn()` closure, found `bool`
+  --> tests/ui/flow_condition_is_a_name.rs:10:21
+   |
+10 |     let _ = view! { if open { "shown" } };
+   |                     ^^^^^^^ expected an `Fn()` closure, found `bool`
+   |
+   = help: the trait `Fn()` is not implemented for `bool`
+   = note: wrap the `bool` in a closure with no arguments: `|| { /* code */ }`
+   = note: required for `bool` to implement `Reactive<bool>`
+note: required by a bound in `reactive`
+  --> $WORKSPACE/crates/zgui-view/src/flow/head.rs
+   |
+   | pub fn reactive<T>(head: impl Reactive<T>) -> impl Fn() -> T {
+   |                               ^^^^^^^^^^^ required by this bound in `reactive`

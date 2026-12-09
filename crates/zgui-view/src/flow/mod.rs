@@ -15,6 +15,7 @@ mod dynamic;
 mod each;
 mod error;
 pub mod given;
+mod head;
 mod portal;
 mod show;
 mod suspense;
@@ -24,6 +25,7 @@ pub use crate::flow::each::{EachState, For, ForProps, ForPropsBuilder};
 pub use crate::flow::error::{
     ErrorBoundary, ErrorBoundaryState, ResultState, ViewError, report_error,
 };
+pub use crate::flow::head::{Reactive, reactive};
 pub use crate::flow::portal::{Portal, PortalProps, PortalPropsBuilder, PortalState};
 pub use crate::flow::show::{Show, ShowProps, ShowPropsBuilder, ShowState};
 pub use crate::flow::suspense::{Await, Suspense, SuspenseContext, SuspenseState, Transition};
