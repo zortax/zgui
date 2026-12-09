@@ -337,3 +337,52 @@ fn an_anchor_a_reader_asks_for_holds_in_the_frame_the_reader_ran() {
     harness.settle(8);
     assert_eq!(scrolled(&harness), 200.0);
 }
+
+#[test]
+fn a_scroll_a_reader_of_the_scroll_position_asks_for_is_shown_by_the_same_frame() {
+    // As a list that follows its end does: the row is appended, and the reader of the list's
+    // scroll position sees the grown content after the layout pass and scrolls to the end.
+    let slot: Rows = Rc::default();
+    let handed = Rc::clone(&slot);
+    let mut harness = support::app_with_text(CSS, move |cx: &mut BuildCx<'_>| {
+        let rows = RwSignal::new_local((0..40).collect::<Vec<u32>>());
+        *handed.borrow_mut() = Some(rows);
+        let list = NodeRef::new();
+        let position = list.observe_scroll();
+        core::mem::forget(RenderEffect::new(move |_| {
+            if !position.get().is_at_end_vertically() {
+                list.scroll_to(
+                    ScrollTarget::Offset(Point::new(DevicePx(0.0), DevicePx(f32::MAX))),
+                    ScrollBehavior::Instant,
+                );
+            }
+        }));
+        let list = zgui_elements::column()
+            .class("list")
+            .node_ref(list)
+            .child(zgui_view::For::new(
+                move || rows.get(),
+                |n: &u32| *n,
+                |_| zgui_view::AnyView::new(zgui_elements::column().class("row")),
+            ));
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .child(list)
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+    let end = |rows: usize| rows as f32 * 20.0 - 200.0;
+    assert_eq!(scrolled(&harness), end(40));
+
+    let rows = slot.borrow().expect("the view was built");
+    rows.update(|rows| rows.push(40));
+    harness.pump();
+    assert_eq!(
+        scrolled(&harness),
+        end(41),
+        "the frame that laid out the new row did not show the scroll its reader asked for"
+    );
+}
