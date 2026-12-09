@@ -113,6 +113,12 @@ impl Stage {
         Census::take(&self.handles)
     }
 
+    /// Moves the clock on by one output frame and runs exactly one frame for it.
+    pub fn tick(&mut self) {
+        self.harness.advance(TICK);
+        self.harness.pump();
+    }
+
     /// Runs frames until nothing is owed.
     pub fn settle(&mut self) {
         self.harness.settle(64);

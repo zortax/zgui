@@ -28,3 +28,23 @@ style! { pub VirtualListStyle =>
         box-sizing: border-box;
     }"
 }
+
+style! { pub KeyedVirtualListStyle =>
+    ":scope {
+        display: block;
+        overflow-y: auto;
+        overflow-x: hidden;
+        position: relative;
+    }"
+    ":scope > .zui-keyed-virtual-list__pane {
+        display: flex;
+        flex-direction: column;
+    }"
+    // A row is measured by its border box, so it is a flex container: the margins of what it
+    // holds stay inside it.
+    ":scope > .zui-keyed-virtual-list__pane > * {
+        display: flex;
+        flex-direction: column;
+        flex: none;
+    }"
+}
