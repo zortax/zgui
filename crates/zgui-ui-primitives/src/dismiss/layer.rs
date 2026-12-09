@@ -45,6 +45,9 @@ impl DismissReason {
 /// Which layer is topmost is decided by the overlay band first and by the order they opened
 /// second, so a toast raised before a dialog still answers before it.
 ///
+/// A press on a surface registered with [`LayerStack::push_passive`] above the layer, such as a
+/// toast over a dialog, is not outside it.
+///
 /// A layer that has been asked to close is not open, and stops claiming Escape the moment it is
 /// told to go — while it is still on the screen playing its exit, so it goes on claiming presses.
 /// That is what makes two presses of Escape close two nested surfaces: the second arrives while
@@ -181,6 +184,7 @@ pub fn DismissableLayer(
                         || !outside_stack.is_topmost(id)
                         || root.contains(ev.target)
                         || exclude.is_some_and(|anchor| anchor.contains(ev.target))
+                        || outside_stack.covered(id, ev.target)
                     {
                         return;
                     }

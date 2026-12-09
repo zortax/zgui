@@ -199,6 +199,15 @@ pub fn Toaster(
         on_cleanup_local(left);
     }
 
+    // A press on a toast is the toast's, so a dialog open under the region does not take it for a
+    // press outside itself.
+    let region = NodeRef::new();
+    {
+        let stack = zgui_ui_primitives::dismiss::LayerStack::current();
+        let layer = stack.push_passive(OverlayLayer::Toast, region);
+        on_cleanup_local(move || stack.pop(layer));
+    }
+
     view! {
         box(class = "zui-toast__host") {
             {children.into_view_once()}
@@ -206,6 +215,7 @@ pub fn Toaster(
             // readable over whatever dialog happens to be open when it arrives.
             Portal(layer = {OverlayLayer::Toast}) {
             box(
+                node_ref = region,
                 class = "zui-toast__region",
                 class = ToastStyle::CLASS,
                 attr:data-corner = corner.name(),

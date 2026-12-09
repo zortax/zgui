@@ -1968,6 +1968,52 @@ fn a_popover_inside_a_dialog_is_dismissed_on_its_own_and_the_dialog_stays() {
 }
 
 #[test]
+fn a_press_on_a_toast_leaves_the_dialog_under_it_open() {
+    // The toast region sits above an open dialog. A press on a toast is the toast's, and the
+    // dialog does not take it for a press outside itself.
+    #[component]
+    fn Announce() -> impl IntoView {
+        if let Some(toasts) = zgui_ui::toast::use_toaster() {
+            toasts.push(zgui_ui::toast::Toast::new("Saved"));
+        }
+        ""
+    }
+
+    let harness = Harness::open();
+    harness.mount(|| {
+        view! {
+            Toaster {
+                Dialog(default_open = true) {
+                    DialogContent {DialogTitle {"Picture"}}
+                }
+                Announce()
+            }
+        }
+    });
+    settle(&harness);
+    let toast = expect(&harness, "zui-toast");
+    // The view host of this harness has no layout, so it is told which element holds which.
+    harness
+        .window
+        .host
+        .set_contains(expect(&harness, "zui-toast__region"), toast);
+
+    point_at(&harness, toast, EventKind::PointerDown, 4.0, 4.0);
+    settle(&harness);
+    assert!(
+        find(&harness, "zui-dialog").is_some(),
+        "the press on the toast closed the dialog"
+    );
+
+    press_at(&harness, 1.0, 1.0);
+    settle(&harness);
+    assert!(
+        find(&harness, "zui-dialog").is_none(),
+        "a press anywhere else still closes it"
+    );
+}
+
+#[test]
 fn two_surfaces_written_side_by_side_answer_one_escape_between_them() {
     // Nesting is not the only way two surfaces are open at once, and siblings are the commoner
     // way: a popover left open on the page and a dialog raised over it. Exactly one of them
