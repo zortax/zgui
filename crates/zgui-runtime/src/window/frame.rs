@@ -1768,6 +1768,7 @@ impl Window {
             // for those marks were absorbed under.
             let placements = self.host.placements();
             let overlay_alpha = crate::window::scroll::overlay::Planned(&self.overlay);
+            let highlights = crate::caret::Layered(self.carets.plan(), self.plain_marks.plan());
             let input = PaintInput {
                 overlay_alpha: &overlay_alpha,
                 scale: self.scale,
@@ -1775,7 +1776,7 @@ impl Window {
                 glyphs: &content,
                 glyph_placements: &content,
                 placements: Some(&placements),
-                highlights: self.carets.plan(),
+                highlights: &highlights,
                 replaced: &content,
                 vectors: &vectors,
                 vector_masks: &content,

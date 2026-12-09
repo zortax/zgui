@@ -327,6 +327,8 @@ impl Window {
         // typed a space and clicked itself is neither. A key the editing model refused still falls
         // through, which is what leaves tab moving the focus out of a field.
         let typed = dispatched.default_allowed && self.edit_focused(event, timestamp);
+        // The copy chord copies a selection in plain text when no editable element took it.
+        let typed = typed || (dispatched.default_allowed && self.copy_plain_on(event));
         // A key that arrives during a composition belongs to the composition even though the input
         // method did not consume it — the window system forwards every one of them. Left to take a
         // framework default it moves the focus or activates a control out from under provisional
@@ -409,6 +411,22 @@ impl Window {
         // surface identical to the one just presented. A handler whose work genuinely outlives the
         // frame — a task that finishes later, an effect scheduled from a callback — asks for
         // itself, from where it finishes.
+    }
+
+    /// Copies the selection in plain text if `event` presses the copy chord, and reports whether
+    /// it did.
+    fn copy_plain_on(&mut self, event: &SurfaceEvent) -> bool {
+        let SurfaceEvent::Key {
+            state: zgui_vocab::KeyState::Pressed,
+            event: key,
+            modifiers,
+            ..
+        } = event
+        else {
+            return false;
+        };
+        zgui_edit::editor::keys::command(key, *modifiers) == Some(zgui_edit::Command::Copy)
+            && self.copy_plain()
     }
 
     /// Records the menu action a key press is the shortcut of.
@@ -993,6 +1011,12 @@ impl Window {
             self.router.focus(&world, node, ring_source);
         }
         let arrived = self.router.interaction().focus.focused();
+        // An editable element that takes focus takes the selection with it.
+        if arrived.is_some_and(|node| {
+            crate::editing::Editors::is_selectable(&self.document.borrow(), node)
+        }) {
+            self.plain_selection = None;
+        }
         self.host.publish_focus(arrived);
         self.attach_caret(arrived);
         self.report_text_input();
