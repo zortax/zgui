@@ -71,7 +71,6 @@ pub fn ModalSurface(
     // A modal surface is on the modal band unless it was itself opened from something higher, and
     // everything opened inside it is raised to whatever it ended up on.
     let at = SurfaceElevation::raise(OverlayLayer::Modal);
-    at.publish();
     let open = state.open_signal();
     use_scroll_lock(open);
     let dismiss = UnsyncCallback::new(move |_reason: DismissReason| state.close());

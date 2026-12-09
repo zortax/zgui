@@ -107,7 +107,6 @@ pub fn NavigationMenuContent(
     };
 
     let at = SurfaceElevation::raise(OverlayLayer::Popover);
-    at.publish();
     let anchor = section
         .as_ref()
         .map_or_else(NodeRef::new, NavigationMenuItemContext::trigger);

@@ -136,3 +136,59 @@ fn focus_returns_to_the_dialog_after_a_press_on_a_toast_over_it() {
     stage.settle();
     assert!(!open.get_untracked(), "Escape did not reach the dialog");
 }
+
+/// A picture viewer that a room view mounts, rebuilt for each room.
+#[component]
+fn Viewer(open: RwSignal<bool, LocalStorage>) -> impl IntoView {
+    view! {
+        Dialog(open = open) {
+            DialogContent {DialogTitle {"Picture"}}
+        }
+    }
+}
+
+#[test]
+fn a_dialog_opened_over_one_from_a_rebuilt_view_is_drawn_over_it() {
+    let built: Built = Rc::default();
+    let handed = Rc::clone(&built);
+    let room = Rc::new(RefCell::new(None::<RwSignal<u32, LocalStorage>>));
+    let room_handed = Rc::clone(&room);
+    let mut stage = Stage::open(".page { padding: 24px }", move || {
+        let first = RwSignal::new_local(false);
+        let second = RwSignal::new_local(false);
+        let pressed = RwSignal::new_local(0_u32);
+        let shown = RwSignal::new_local(0_u32);
+        *handed.borrow_mut() = Some((first, second, pressed));
+        *room_handed.borrow_mut() = Some(shown);
+        view! { ThemeProvider { column(class = "page") {
+            Dialog(open = first) {
+                DialogContent {
+                    DialogTitle {"Settings"}
+                    Button(on:click = move |_| pressed.update(|count| *count += 1)) {"Apply"}
+                }
+            }
+            {move || {
+                shown.track();
+                view! { Viewer(open = second) }
+            }}
+        } } }
+    });
+    let (first, second, pressed) = built.borrow().expect("the view was built");
+    let shown = room.borrow().expect("the view was built");
+    shown.set(1);
+    stage.settle();
+
+    second.set(true);
+    stage.settle();
+    first.set(true);
+    stage.settle();
+
+    stage.click_saying("Apply");
+    stage.settle();
+    assert_eq!(
+        pressed.get_untracked(),
+        1,
+        "the press did not reach the dialog opened last"
+    );
+    assert!(first.get_untracked());
+}
