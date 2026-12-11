@@ -96,6 +96,9 @@ pub(crate) struct FixedParent {
     pub(crate) offset: (f32, f32),
     /// Whether [`FixedParent::spatial`] is a transformed or sticky box that a scroll moves.
     pub(crate) scrolled: bool,
+    /// The chain a fixed box below is clipped by: the one the box it hangs from gives its
+    /// children. The clips of the scroll containers between them do not apply, as in CSS.
+    pub(crate) clip: ClipId,
 }
 
 impl Descent {
@@ -125,6 +128,7 @@ impl Descent {
                 matrix: None,
                 offset: (0.0, 0.0),
                 scrolled: false,
+                clip: ClipId::ROOT,
             },
             in_scroll: false,
         }
@@ -303,6 +307,8 @@ pub(crate) fn place(
     } else {
         (from.spatial, from.anchor, from.matrix)
     };
+    // And it is clipped as the box it hangs from clips its children.
+    let parent_clip = if fixed { from.fixed.clip } else { from.clip };
 
     let flow = Rect::from_corners(
         Point::new(
@@ -386,18 +392,19 @@ pub(crate) fn place(
     // which is the space this box's *parent* laid out in — this box's own transform is not applied
     // to it. Interned only when there is a chain to place, because a document's boxes are
     // overwhelmingly unclipped.
-    let clip_transform = if from.clip.is_root() {
+    let clip_transform = if parent_clip.is_root() {
         None
     } else {
-        Some(from.spatial)
+        Some(parent_spatial)
     };
     let child_clip = clip::chain_for_children(
         tables.clips,
-        from.clip,
+        parent_clip,
         &node.style,
         declared,
         padding_box,
         border,
+        scrollbar,
         scale,
         Size::new(DevicePx(shift.0), DevicePx(shift.1)),
         // The box's own space, transform and all: a transform on a clipping box carries its clip
@@ -405,7 +412,7 @@ pub(crate) fn place(
         space,
         PropertyOwner::of(key),
     );
-    let clips_children = child_clip != from.clip;
+    let clips_children = child_clip != parent_clip;
 
     let stacking = if crate::fragment::stacking::establishes(store, key) {
         Some(crate::fragment::stacking::id_of(key))
@@ -458,6 +465,7 @@ pub(crate) fn place(
             matrix,
             offset: (0.0, 0.0),
             scrolled: !fixed && from.in_scroll,
+            clip: child_clip,
         }
     } else {
         from.fixed
@@ -506,7 +514,7 @@ pub(crate) fn place(
         ink: device_ink,
         local_ink,
         flags,
-        clip: from.clip,
+        clip: parent_clip,
         clip_transform,
         transform,
         anchor: parent_anchor,
