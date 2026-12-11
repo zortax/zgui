@@ -94,7 +94,18 @@ pub fn measured_window(
     overscan: usize,
     built: Option<Range<usize>>,
 ) -> MeasuredWindow {
-    let rows = heights.len();
+    window_in(&Extents::new(heights), viewport, offset, overscan, built)
+}
+
+/// [`measured_window`] for rows held in `extents`.
+pub(crate) fn window_in(
+    extents: &Extents,
+    viewport: f32,
+    offset: f32,
+    overscan: usize,
+    built: Option<Range<usize>>,
+) -> MeasuredWindow {
+    let rows = extents.len();
     if rows == 0 {
         return MeasuredWindow::default();
     }
@@ -105,7 +116,7 @@ pub fn measured_window(
     };
     let offset = if offset.is_finite() { offset } else { 0.0 };
 
-    let (shown_first, shown_end) = shown(heights, offset, offset + viewport);
+    let (shown_first, shown_end) = shown(extents, offset, offset + viewport);
     let margin = overscan.saturating_sub(1);
     let kept = built.filter(|range| {
         range.start <= range.end
@@ -122,8 +133,8 @@ pub fn measured_window(
         rows,
         first: range.start,
         count: range.len(),
-        lead: heights[..range.start].iter().copied().map(usable).sum(),
-        trail: heights[range.end..].iter().copied().map(usable).sum(),
+        lead: extents.start_of(range.start),
+        trail: extents.total() - extents.start_of(range.end),
     }
 }
 
@@ -132,24 +143,11 @@ pub fn measured_window(
 ///
 /// Never empty: a port past the last row shows the last row, and a port of no height shows the
 /// row at its top.
-fn shown(heights: &[f32], top: f32, bottom: f32) -> (usize, usize) {
-    let last = heights.len() - 1;
-    let mut at = 0.0;
-    let mut first = None;
-    for (index, height) in heights.iter().copied().map(usable).enumerate() {
-        if first.is_none() && at + height > top {
-            first = Some(index);
-        }
-        if let Some(first) = first
-            && index > first
-            && at >= bottom
-        {
-            return (first, index);
-        }
-        at += height;
-    }
-    let first = first.unwrap_or(last);
-    (first, heights.len())
+fn shown(extents: &Extents, top: f32, bottom: f32) -> (usize, usize) {
+    let rows = extents.len();
+    let first = extents.ending_after(top).min(rows - 1);
+    let end = extents.starting_at(bottom).clamp(first + 1, rows);
+    (first, end)
 }
 
 /// The row the top of the port is on, and how far the top of the port is below the top of that
@@ -157,24 +155,121 @@ fn shown(heights: &[f32], top: f32, bottom: f32) -> (usize, usize) {
 ///
 /// Rows of no height are never chosen. A port that starts above the rows is on the first row that
 /// has a height, at a negative distance. Nothing when no row below `offset` has a height.
-pub(crate) fn anchor(heights: &[f32], offset: f32) -> Option<(usize, f32)> {
-    let mut at = 0.0;
-    for (index, height) in heights.iter().copied().map(usable).enumerate() {
-        if height > 0.0 && at + height > offset {
-            return Some((index, offset - at));
-        }
-        at += height;
-    }
-    None
+pub(crate) fn anchor(extents: &Extents, offset: f32) -> Option<(usize, f32)> {
+    // Below the start, the first row with a height is the first one that ends after zero.
+    let index = extents.ending_after(offset.max(0.0));
+    (index < extents.len()).then(|| (index, offset - extents.start_of(index)))
 }
 
-/// How far the top of row `index` is below the top of the first row.
-pub(crate) fn start_of(heights: &[f32], index: usize) -> f32 {
-    heights[..index.min(heights.len())]
-        .iter()
-        .copied()
-        .map(usable)
-        .sum()
+/// The heights of a list's rows, with the running totals that place each row.
+///
+/// A row's start, the row at a given distance from the top and a change of one height each take
+/// time in the logarithm of the number of rows. The totals are a Fenwick tree in `f64`, so a long
+/// list sums without drift.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Extents {
+    /// Each row's height, as layout uses it.
+    heights: Vec<f32>,
+    /// The tree, indexed from one: entry `i` is the sum of the `i & i.wrapping_neg()` rows that end
+    /// at row `i`.
+    tree: Vec<f64>,
+}
+
+impl Extents {
+    /// The rows `heights` tall.
+    pub(crate) fn new(heights: &[f32]) -> Self {
+        Self::read(heights.iter().copied())
+    }
+
+    /// The rows `heights` tall, read once.
+    pub(crate) fn read(heights: impl IntoIterator<Item = f32>) -> Self {
+        let heights: Vec<f32> = heights.into_iter().map(usable).collect();
+        let mut tree = vec![0.0; heights.len() + 1];
+        for (index, height) in heights.iter().enumerate() {
+            let at = index + 1;
+            tree[at] += f64::from(*height);
+            let parent = at + (at & at.wrapping_neg());
+            if parent < tree.len() {
+                tree[parent] += tree[at];
+            }
+        }
+        Self { heights, tree }
+    }
+
+    /// How many rows there are.
+    pub(crate) fn len(&self) -> usize {
+        self.heights.len()
+    }
+
+    /// Makes row `index` `height` tall.
+    pub(crate) fn set(&mut self, index: usize, height: f32) {
+        let height = usable(height);
+        let delta = f64::from(height) - f64::from(self.heights[index]);
+        self.heights[index] = height;
+        if delta == 0.0 {
+            return;
+        }
+        let mut at = index + 1;
+        while at < self.tree.len() {
+            self.tree[at] += delta;
+            at += at & at.wrapping_neg();
+        }
+    }
+
+    /// How far the top of row `index` is below the top of the first row. Past the last row, the
+    /// height of the whole list.
+    pub(crate) fn start_of(&self, index: usize) -> f32 {
+        let mut at = index.min(self.len());
+        let mut sum = 0.0;
+        while at > 0 {
+            sum += self.tree[at];
+            at -= at & at.wrapping_neg();
+        }
+        sum as f32
+    }
+
+    /// The height of the whole list.
+    pub(crate) fn total(&self) -> f32 {
+        self.start_of(self.len())
+    }
+
+    /// The first row whose bottom edge is below `y`, or the number of rows when none is.
+    pub(crate) fn ending_after(&self, y: f32) -> usize {
+        // The most rows whose total is at most `y`: the row after them ends below it.
+        self.descend(|total, left| total <= left, y)
+    }
+
+    /// The first row that starts at or below `y`, or the number of rows when none does.
+    pub(crate) fn starting_at(&self, y: f32) -> usize {
+        // The most rows whose total is under `y`: the row after them starts at or below it.
+        let under = self.descend(|total, left| total < left, y);
+        if under == 0 && f64::from(y) <= 0.0 {
+            0
+        } else {
+            under + 1
+        }
+    }
+
+    /// The largest count of leading rows whose running total each step of the descent accepts.
+    fn descend(&self, accept: impl Fn(f64, f64) -> bool, y: f32) -> usize {
+        let rows = self.len();
+        let mut at = 0;
+        let mut left = f64::from(y);
+        let mut step = if rows == 0 {
+            0
+        } else {
+            1 << (usize::BITS - 1 - rows.leading_zeros())
+        };
+        while step > 0 {
+            let next = at + step;
+            if next <= rows && accept(self.tree[next], left) {
+                at = next;
+                left -= self.tree[next];
+            }
+            step >>= 1;
+        }
+        at
+    }
 }
 
 /// Whether a list that follows its end still does after a scroll from `previous` to `offset`,
@@ -204,7 +299,7 @@ fn usable(height: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{anchor, follows_end, measured_window, start_of};
+    use super::{Extents, anchor, follows_end, measured_window};
 
     /// Rows of 20, 40 and 60 px in turn.
     fn mixed(rows: usize) -> Vec<f32> {
@@ -232,7 +327,7 @@ mod tests {
         );
         // Rows 41 (to 1 680), 42 (to 1 700) and 43 (to 1 740) are in the port too.
         assert_eq!(seen.end(), 46, "the last row in the port, plus two");
-        assert_eq!(seen.lead, start_of(&heights, 38));
+        assert_eq!(seen.lead, Extents::new(&heights).start_of(38));
     }
 
     #[test]
@@ -261,11 +356,41 @@ mod tests {
     #[test]
     fn rows_of_no_height_are_built_but_never_anchor() {
         let heights = [0.0, 0.0, 30.0, 0.0, 30.0];
-        assert_eq!(anchor(&heights, -10.0), Some((2, -10.0)));
-        assert_eq!(anchor(&heights, 30.0), Some((4, 0.0)));
-        assert_eq!(anchor(&heights, 60.0), None);
+        let extents = Extents::new(&heights);
+        assert_eq!(anchor(&extents, -10.0), Some((2, -10.0)));
+        assert_eq!(anchor(&extents, 30.0), Some((4, 0.0)));
+        assert_eq!(anchor(&extents, 60.0), None);
         let seen = measured_window(&heights, 10.0, 0.0, 0, None);
         assert_eq!(seen.first, 2);
+    }
+
+    #[test]
+    fn the_totals_agree_with_a_plain_sum_after_changes() {
+        let mut heights: Vec<f32> = (0..300).map(|row| (row * 7 % 5) as f32 * 10.0).collect();
+        let mut extents = Extents::new(&heights);
+        for (row, height) in [(0, 35.0), (150, 0.0), (299, 12.5), (64, -4.0)] {
+            heights[row] = f32::max(height, 0.0);
+            extents.set(row, height);
+        }
+        let mut at = 0.0;
+        for (row, height) in heights.iter().enumerate() {
+            assert_eq!(extents.start_of(row), at);
+            if *height > 0.0 {
+                assert_eq!(
+                    extents.ending_after(at),
+                    row,
+                    "row {row} ends after its own start"
+                );
+                assert_eq!(
+                    extents.starting_at(at + 0.5),
+                    row + 1,
+                    "row {row} starts before"
+                );
+            }
+            at += height;
+        }
+        assert_eq!(extents.total(), at);
+        assert_eq!(extents.ending_after(at), heights.len());
     }
 
     #[test]

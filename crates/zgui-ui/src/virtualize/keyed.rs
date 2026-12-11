@@ -1,6 +1,6 @@
 //! Building only the visible rows of a list whose rows are keyed and differ in height.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::Hash;
 use std::ops::Range;
 
@@ -8,7 +8,7 @@ use zgui::geom::{Device, DevicePx, Point, Rect, Size};
 use zgui::prelude::*;
 use zgui::reactive::{LocalStorage, RenderEffect};
 
-use crate::virtualize::measured::{MeasuredWindow, anchor, follows_end, measured_window, start_of};
+use crate::virtualize::measured::{Extents, MeasuredWindow, anchor, follows_end, window_in};
 
 /// The rows of a long list of keyed rows of any height that are worth building, followed live.
 ///
@@ -65,7 +65,8 @@ use crate::virtualize::measured::{MeasuredWindow, anchor, follows_end, measured_
 /// rows are laid out one after the other with no gap or outer margin between them.
 ///
 /// The window follows the scroll position and the rows' heights, and keeps the rows it has built
-/// while they still cover the port and some overscan (see [`measured_window`]).
+/// while they still cover the port and some overscan (see
+/// [`measured_window`](crate::virtualize::measured_window)).
 ///
 /// # Keeping the rows in place
 ///
@@ -133,6 +134,13 @@ type Measured = Signal<Option<Size<DevicePx, Device>>, LocalStorage>;
 struct State<K> {
     /// The measured height of every row that has been built, in CSS pixels.
     heights: HashMap<K, f32>,
+    /// Every row's height in the order of the keys, measured or estimated, with the totals that
+    /// place the rows. Built again only when the keys change.
+    extents: Extents,
+    /// The index of every key in the keys [`State::extents`] was built for.
+    index: HashMap<K, usize>,
+    /// The generation of the keys [`State::extents`] was built for.
+    extents_for: Option<u64>,
     /// The size of every row that is built now, as its element observes it, under the number of
     /// the handle that took the observation.
     sizes: HashMap<K, (u64, Measured)>,
@@ -158,10 +166,36 @@ impl<K: Clone + Eq + Hash + 'static> State<K> {
     /// pixels to the CSS pixel, subscribing to the measurements.
     fn record(&mut self, scale: f32) {
         for (key, (_, size)) in &self.sizes {
-            if let Some(Some(size)) = size.try_get() {
-                self.heights.insert(key.clone(), size.height.0 / scale);
+            let Some(Some(size)) = size.try_get() else {
+                continue;
+            };
+            let height = size.height.0 / scale;
+            if self.heights.insert(key.clone(), height) == Some(height) {
+                continue;
+            }
+            if let Some(&index) = self.index.get(key)
+                && index < self.extents.len()
+            {
+                self.extents.set(index, height);
             }
         }
+    }
+
+    /// Builds the extents and the index for `keys` again.
+    fn rebuild(&mut self, keys: &[K], generation: u64) {
+        self.index = keys
+            .iter()
+            .enumerate()
+            .map(|(index, key)| (key.clone(), index))
+            .collect();
+        let index = &self.index;
+        self.heights.retain(|key, _| index.contains_key(key));
+        let (heights, estimate) = (&self.heights, &self.estimate);
+        self.extents = Extents::read(
+            keys.iter()
+                .map(|key| heights.get(key).copied().unwrap_or_else(|| estimate(key))),
+        );
+        self.extents_for = Some(generation);
     }
 
     /// Decides the window for `keys` in `geometry`.
@@ -181,41 +215,32 @@ impl<K: Clone + Eq + Hash + 'static> State<K> {
             self.generation = generation;
             self.stale = true;
             self.built = None;
-            let present: HashSet<&K> = keys.iter().collect();
-            self.heights.retain(|key, _| present.contains(key));
         }
+        if self.extents_for != Some(generation) {
+            self.rebuild(keys, generation);
+        }
+        let extents = &self.extents;
 
-        let heights: Vec<f32> = keys
-            .iter()
-            .map(|key| {
-                self.heights
-                    .get(key)
-                    .copied()
-                    .unwrap_or_else(|| (self.estimate)(key))
-            })
-            .collect();
         // While the keys are newer than the geometry, the row that was at the top of the port
         // stays where it was.
         let held = if self.stale && !following {
-            self.anchor.as_ref().and_then(|(key, below)| {
-                let index = keys.iter().position(|candidate| candidate == key)?;
-                Some((index, *below))
-            })
+            self.anchor
+                .as_ref()
+                .and_then(|(key, below)| Some((*self.index.get(key)?, *below)))
         } else {
             None
         };
         let offset = match held {
-            _ if following => (heights.iter().sum::<f32>() - geometry.port).max(0.0),
-            Some((index, below)) => start_of(&heights, index) + below,
+            _ if following => (extents.total() - geometry.port).max(0.0),
+            Some((index, below)) => extents.start_of(index) + below,
             None => geometry.offset,
         };
         if held.is_none() {
             self.anchor =
-                anchor(&heights, offset).map(|(index, below)| (keys[index].clone(), below));
+                anchor(extents, offset).map(|(index, below)| (keys[index].clone(), below));
         }
 
-        let mut window =
-            measured_window(&heights, geometry.port, offset, overscan, self.built.take());
+        let mut window = window_in(extents, geometry.port, offset, overscan, self.built.take());
         // The engine anchors a scrolled container, and only one at its start needs a hand. The
         // scroll is worked out from the heights the list knows, so no row above the held one is
         // built until it has been carried out.
@@ -226,7 +251,7 @@ impl<K: Clone + Eq + Hash + 'static> State<K> {
         if let Some((index, _)) = correction
             && window.first < index
         {
-            window.lead += heights[window.first..index].iter().sum::<f32>();
+            window.lead = extents.start_of(index);
             window.count -= index - window.first;
             window.first = index;
         }
@@ -262,6 +287,9 @@ impl<K: Clone + Eq + Hash + 'static> KeyedVirtualize<K> {
         let rows = content.observe_border_box();
         let state = StoredValue::new_local(State {
             heights: HashMap::new(),
+            extents: Extents::default(),
+            index: HashMap::new(),
+            extents_for: None,
             sizes: HashMap::new(),
             handles: 0,
             estimate: Box::new(estimate),
