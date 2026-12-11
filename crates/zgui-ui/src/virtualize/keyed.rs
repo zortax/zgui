@@ -71,10 +71,9 @@ use crate::virtualize::measured::{Extents, MeasuredWindow, anchor, follows_end, 
 /// # Keeping the rows in place
 ///
 /// When rows are inserted or removed before the row at the top of the port, the window is built
-/// around that row, so it stays built. The engine's scroll anchoring then keeps it at the same
-/// place on the screen, and the same holds when a built row above the port changes height. A
-/// container scrolled to its very start is not anchored by the engine, so the list scrolls it by
-/// the height of the inserted rows itself.
+/// around that row, so it stays built, and the list asks for it to be kept in place with
+/// [`ScrollTarget::Anchor`]. That holds at the very start of the container too. When a built row
+/// above the port changes height, the engine's scroll anchoring keeps the rows in place.
 ///
 /// # Following the end
 ///
@@ -109,9 +108,9 @@ struct Placement {
     window: MeasuredWindow,
     /// How far the top of the port is below the top of the first row.
     offset: f32,
-    /// How far a container at its very start has to be scrolled so that the row at the top of its
-    /// port stays in place.
-    correction: Option<f32>,
+    /// The row to keep in place while the keys of this generation are laid out, as the
+    /// generation and the row's index.
+    held: Option<(u64, usize)>,
 }
 
 /// The container's geometry, as the last frame laid it out, in CSS pixels.
@@ -119,8 +118,6 @@ struct Placement {
 struct Geometry {
     /// How far the top of the port is below the top of the first row.
     offset: f32,
-    /// How far the container is scrolled.
-    scrolled: f32,
     /// How tall the port is.
     port: f32,
     /// How tall the scrolled content is.
@@ -141,9 +138,9 @@ struct State<K> {
     index: HashMap<K, usize>,
     /// The generation of the keys [`State::extents`] was built for.
     extents_for: Option<u64>,
-    /// The size of every row that is built now, as its element observes it, under the number of
-    /// the handle that took the observation.
-    sizes: HashMap<K, (u64, Measured)>,
+    /// The element of every row that is built now and its size as the element observes it, under
+    /// the number of the handle that took the observation.
+    sizes: HashMap<K, (u64, NodeRef, Measured)>,
     /// The number of the next handle [`KeyedVirtualize::measure`] gives out.
     handles: u64,
     /// The height of a row that has not been built.
@@ -165,7 +162,7 @@ impl<K: Clone + Eq + Hash + 'static> State<K> {
     /// Records the height of every built row whose element has been measured, `scale` device
     /// pixels to the CSS pixel, subscribing to the measurements.
     fn record(&mut self, scale: f32) {
-        for (key, (_, size)) in &self.sizes {
+        for (key, (_, _, size)) in &self.sizes {
             let Some(Some(size)) = size.try_get() else {
                 continue;
             };
@@ -240,26 +237,12 @@ impl<K: Clone + Eq + Hash + 'static> State<K> {
                 anchor(extents, offset).map(|(index, below)| (keys[index].clone(), below));
         }
 
-        let mut window = window_in(extents, geometry.port, offset, overscan, self.built.take());
-        // The engine anchors a scrolled container, and only one at its start needs a hand. The
-        // scroll is worked out from the heights the list knows, so no row above the held one is
-        // built until it has been carried out.
-        let shift = offset - geometry.offset;
-        let correction = held
-            .filter(|_| geometry.scrolled <= 0.0 && shift > 0.5)
-            .map(|(index, _)| (index, shift));
-        if let Some((index, _)) = correction
-            && window.first < index
-        {
-            window.lead = extents.start_of(index);
-            window.count -= index - window.first;
-            window.first = index;
-        }
+        let window = window_in(extents, geometry.port, offset, overscan, self.built.take());
         self.built = Some(window.indices());
         Placement {
             window,
             offset,
-            correction: correction.map(|(_, shift)| shift),
+            held: held.map(|(index, _)| (generation, index)),
         }
     }
 }
@@ -319,7 +302,6 @@ impl<K: Clone + Eq + Hash + 'static> KeyedVirtualize<K> {
             let scale = scale_of(viewport);
             let geometry = Geometry {
                 offset: below(port, rows).unwrap_or(position.offset.y.0) / scale,
-                scrolled: position.offset.y.0 / scale,
                 port: position.scrollport.height.0 / scale,
                 content: position.content_size.height.0 / scale,
             };
@@ -339,26 +321,24 @@ impl<K: Clone + Eq + Hash + 'static> KeyedVirtualize<K> {
                 .unwrap_or_default()
         });
 
-        let correction = Memo::new(move |_| {
-            placement
-                .try_with(|placement| placement.correction)
-                .flatten()
-        });
-        // Relative, because a relayout in the same frame carries an absolute scroll out again
-        // after the engine has anchored the rows built by then. A second insertion before the
-        // first is laid out grows the correction, and only the growth is scrolled.
-        let corrected = StoredValue::new_local(0.0_f32);
-        let correcting = RenderEffect::new(move |_| {
-            let Some(total) = correction.try_get().flatten() else {
-                corrected.set_value(0.0);
+        let held = Memo::new(move |_| placement.try_with(|placement| placement.held).flatten());
+        // In the flush that changes the keys, so the anchor is read from the layout before them.
+        let holding = RenderEffect::new(move |_| {
+            let Some((_, index)) = held.try_get().flatten() else {
                 return;
             };
-            let by = total - corrected.get_value();
-            corrected.set_value(total);
-            viewport.scroll_to(
-                ScrollTarget::By(Point::new(DevicePx(0.0), DevicePx(by * scale_of(viewport)))),
-                ScrollBehavior::Instant,
-            );
+            let Some(key) = keys
+                .try_with_untracked(|keys| keys.get(index).cloned())
+                .flatten()
+            else {
+                return;
+            };
+            let node = state
+                .try_with_value(|state| state.sizes.get(&key).map(|(_, node, _)| *node))
+                .flatten();
+            if let Some(node) = node {
+                node.scroll_to(ScrollTarget::Anchor, ScrollBehavior::Instant);
+            }
         });
         let previous = StoredValue::new_local(0.0_f32);
         let pinning = RenderEffect::new(move |_| {
@@ -396,7 +376,7 @@ impl<K: Clone + Eq + Hash + 'static> KeyedVirtualize<K> {
                 );
             }
         });
-        on_cleanup_local(move || drop((correcting, pinning, arriving)));
+        on_cleanup_local(move || drop((holding, pinning, arriving)));
 
         Self {
             placement,
@@ -471,7 +451,7 @@ impl<K: Clone + Eq + Hash + 'static> KeyedVirtualize<K> {
         let size = node.observe_border_size();
         let Some(handle) = self.state.try_update_value(|state| {
             state.handles += 1;
-            state.sizes.insert(key.clone(), (state.handles, size));
+            state.sizes.insert(key.clone(), (state.handles, node, size));
             state.handles
         }) else {
             return node;
@@ -483,7 +463,7 @@ impl<K: Clone + Eq + Hash + 'static> KeyedVirtualize<K> {
                 if state
                     .sizes
                     .get(&key)
-                    .is_some_and(|(held, _)| *held == handle)
+                    .is_some_and(|(held, _, _)| *held == handle)
                 {
                     state.sizes.remove(&key);
                 }
