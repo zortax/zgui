@@ -126,7 +126,12 @@ fn with_name<R>(name: &str, body: impl FnOnce(&Name) -> R) -> R {
 /// property was not declared, or its text is not a colour, and the caller decides which default
 /// that falls back to.
 pub fn color(style: &ComputedStyle, name: &str) -> Option<zgui_color::Color> {
-    let text = text(style, name)?.trim();
+    color_text(style, text(style, name)?)
+}
+
+/// `text` read as a colour, as [`color`] reads a custom property's text.
+pub fn color_text(style: &ComputedStyle, text: &str) -> Option<zgui_color::Color> {
+    let text = text.trim();
     if text.eq_ignore_ascii_case("none") {
         return None;
     }

@@ -178,6 +178,7 @@ impl<'a, 'b, D: FrameDirty> Walk<'a, 'b, D> {
         let clips = fragment.flags.contains(FragmentFlags::CLIPS_CHILDREN);
         let padding_box = fragment.padding_box();
         let border = fragment.border;
+        let gutter = fragment.scrollbar;
         // The space this box's fragments draw under, which is the space its padding box —
         // and therefore the clip it imposes below — is measured in.
         let space = fragment
@@ -198,6 +199,7 @@ impl<'a, 'b, D: FrameDirty> Walk<'a, 'b, D> {
             self.store.custom_properties(key, style),
             padding_box,
             border,
+            gutter,
             scale,
             shift,
             space,

@@ -57,6 +57,10 @@ name = "todo"
 path = "../../examples/todo.rs"
 
 [[example]]
+name = "scrollbars"
+path = "../../examples/scrollbars.rs"
+
+[[example]]
 name = "styled"
 path = "../../examples/styled.rs"
 

@@ -5,7 +5,7 @@
 //! which piece of that bar. Both are properties of the *fragment*, which the index already names,
 //! so this asks the same index the same question and keeps the answer it throws away.
 
-use zgui_dom::NodeKey;
+use zgui_dom::{DocumentStore, NodeKey};
 use zgui_geom::{Device, DevicePx, Point};
 use zgui_layout::fragment::ScrollbarPart;
 use zgui_layout::scroll_region::bar::live;
@@ -69,6 +69,10 @@ pub fn at(
     let FragmentKind::Scrollbar { axis, part } = fragment.kind else {
         return None;
     };
+    // An overlay bar is found by `overlay_at`, which knows whether it is shown.
+    if is_overlay(layout, fragment.box_, axis) {
+        return None;
+    }
     let container = layout.get(fragment.box_)?.source?;
     let local = live::into_bar_space(layout, spatial, fragment.box_, point)?;
     let thumb = live::thumb_of(layout, fragment.box_, axis).map(|thumb| along(axis, thumb.origin));
@@ -79,6 +83,78 @@ pub fn at(
         along: along(axis, local),
         thumb,
     })
+}
+
+/// The overlay bar under `point`, if one lies over the topmost element there.
+///
+/// An overlay bar is drawn over its container's content, so the topmost element under the point
+/// is usually that content. The bar is found on the content's path to the root: the first scroll
+/// container on it whose overlay bar holds the point. Something drawn over the container, such as
+/// a dialog, has a path without it, so a bar under the dialog takes nothing.
+///
+/// A bar that `shown` says is hidden takes nothing either, and the press goes to the content under
+/// it.
+pub fn overlay_at(
+    document: &DocumentStore,
+    layout: &LayoutStore,
+    index: &HitIndex,
+    clips: &ClipTable,
+    spatial: &SpatialTree,
+    point: Point<DevicePx, Device>,
+    shown: &dyn Fn(NodeKey) -> bool,
+) -> Option<Press> {
+    let hit = crate::hit::at(document, layout, index, clips, spatial, point)?;
+    for &container in hit.chain.path().iter().rev() {
+        let Some(&box_) = layout.boxes_of(container).first() else {
+            continue;
+        };
+        let overlay = layout.overlay_bars(box_);
+        if overlay.width.0 <= 0.0 && overlay.height.0 <= 0.0 {
+            continue;
+        }
+        let Some(local) = live::into_bar_space(layout, spatial, box_, point) else {
+            continue;
+        };
+        for frag in layout.fragments_of_box(box_) {
+            let Some(fragment) = layout.fragment(*frag) else {
+                continue;
+            };
+            let FragmentKind::Scrollbar { axis, part } = fragment.kind else {
+                continue;
+            };
+            // The track spans the whole bar, and the thumb lies on it: a point on the thumb is
+            // reported as the thumb.
+            if part != ScrollbarPart::Track || !fragment.border_box.contains(local) {
+                continue;
+            }
+            if !shown(container) {
+                return None;
+            }
+            let thumb = live::thumb_of(layout, box_, axis);
+            let on_thumb = thumb.is_some_and(|thumb| thumb.contains(local));
+            return Some(Press {
+                container,
+                axis,
+                part: if on_thumb {
+                    ScrollbarPart::Thumb
+                } else {
+                    ScrollbarPart::Track
+                },
+                along: along(axis, local),
+                thumb: thumb.map(|thumb| along(axis, thumb.origin)),
+            });
+        }
+    }
+    None
+}
+
+/// Whether the bar along `axis` of `box_` is an overlay bar.
+fn is_overlay(layout: &LayoutStore, box_: zgui_layout::BoxKey, axis: Axis) -> bool {
+    let overlay = layout.overlay_bars(box_);
+    match axis {
+        Axis::Vertical => overlay.width.0 > 0.0,
+        Axis::Horizontal => overlay.height.0 > 0.0,
+    }
 }
 
 /// Where a device-space point falls along one bar of `container`, in that bar's own space.

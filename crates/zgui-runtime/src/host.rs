@@ -230,6 +230,10 @@ pub struct RuntimeHost {
     /// not part of it: it survives a restyle, it is not inherited, and nothing below the runtime
     /// may keep a second copy of it.
     selections: crate::selection::Selections,
+    /// The elements registered as application-owned text entries, with their caret rectangles.
+    text_entries: RefCell<rustc_hash::FxHashMap<NodeKey, Option<Rect<DevicePx, Device>>>>,
+    /// The window's text engine, for the questions about where text was laid out.
+    text: RefCell<Option<crate::text::SharedText>>,
     /// The traps installed, innermost last.
     ///
     /// The stack itself is the input system's, not a second one kept here: which subtree confines
@@ -295,6 +299,8 @@ impl RuntimeHost {
             placements: RefCell::new(zgui_scene::Placements::new()),
             sheets: RefCell::default(),
             selections: crate::selection::Selections::new(),
+            text: RefCell::new(None),
+            text_entries: RefCell::default(),
             focused: focused_writer.into(),
             focused_writer,
             traps: RefCell::new(zgui_input::focus::FocusTraps::default()),
@@ -304,6 +310,41 @@ impl RuntimeHost {
             clock,
             scale: std::cell::Cell::new(1.0),
         }
+    }
+
+    /// The caret rectangle of an application-owned text entry: `None` when `key` is not one, and
+    /// `Some(None)` when it is one without a known caret.
+    pub(crate) fn text_entry(&self, key: NodeKey) -> Option<Option<Rect<DevicePx, Device>>> {
+        self.text_entries.borrow().get(&key).copied()
+    }
+
+    /// How many elements are registered as application-owned text entries, for a test.
+    #[doc(hidden)]
+    pub fn text_entries_held(&self) -> usize {
+        self.text_entries.borrow().len()
+    }
+
+    /// Hands the host the window's text engine, so that views can ask where text was laid out.
+    pub fn set_text_engine(&self, text: crate::text::SharedText) {
+        *self.text.borrow_mut() = Some(text);
+    }
+
+    /// Reads `node`'s laid-out text from the last completed frame.
+    ///
+    /// Nothing while a frame holds the layout or the text engine, and nothing for a node with no
+    /// inline formatting context.
+    fn with_located<R>(
+        &self,
+        node: NodeId,
+        read: impl FnOnce(&crate::caret::Located, &zgui_scene::Placements) -> R,
+    ) -> Option<R> {
+        let key = self.key_of(node)?;
+        let shared = self.text.borrow();
+        let engine = shared.as_ref()?.try_borrow().ok()?;
+        let layout = self.layout.try_borrow().ok()?;
+        let located = crate::caret::Located::of(&layout, &**engine, key)?;
+        let placements = self.placements.borrow();
+        Some(read(&located, &placements))
     }
 
     /// Publishes how many device pixels one CSS pixel is, for the frames that follow.
@@ -360,6 +401,16 @@ impl RuntimeHost {
     /// Takes everything asked for since the last call.
     pub fn take_commands(&self) -> Vec<Command> {
         core::mem::take(&mut *self.commands.borrow_mut())
+    }
+
+    /// Takes the scroll requests from the queue, in order, and leaves every other command.
+    pub fn take_scroll_commands(&self) -> Vec<Command> {
+        let mut commands = self.commands.borrow_mut();
+        let (scrolls, rest) = core::mem::take(&mut *commands)
+            .into_iter()
+            .partition(|command| matches!(command, Command::Scroll { .. }));
+        *commands = rest;
+        scrolls
     }
 
     /// Publishes which node holds focus, so anything reading it updates.
@@ -576,6 +627,99 @@ impl RuntimeHost {
 }
 
 impl ViewHost for RuntimeHost {
+    fn text_position_at(
+        &self,
+        node: NodeId,
+        point: zgui_geom::Point<DevicePx, Device>,
+    ) -> Option<zgui_view::TextPosition> {
+        self.with_located(node, |located, placements| {
+            let origin = text_origin(located, placements);
+            let local = zgui_geom::Point::new(
+                zgui_geom::CssPx(point.x.0 - origin.x.0),
+                zgui_geom::CssPx(point.y.0 - origin.y.0),
+            );
+            let hit = located.lines.hit(local)?;
+            let source = located
+                .map
+                .to_source(hit.offset)
+                .or_else(|| located.map.to_source_snapped(hit.offset))?;
+            Some(zgui_view::TextPosition::new(
+                located.to_model(source),
+                match hit.affinity {
+                    zgui_edit::Affinity::Upstream => zgui_view::TextAffinity::Upstream,
+                    zgui_edit::Affinity::Downstream => zgui_view::TextAffinity::Downstream,
+                },
+            ))
+        })
+        .flatten()
+    }
+
+    fn text_caret_rect(
+        &self,
+        node: NodeId,
+        position: zgui_view::TextPosition,
+    ) -> Option<Rect<DevicePx, Device>> {
+        self.with_located(node, |located, placements| {
+            let affinity = match position.affinity {
+                zgui_view::TextAffinity::Upstream => zgui_edit::Affinity::Upstream,
+                zgui_view::TextAffinity::Downstream => zgui_edit::Affinity::Downstream,
+            };
+            let caret = located.caret(position.offset, affinity)?;
+            let width = crate::caret::caret_width(self.scale.get());
+            Some(placed_rect(
+                located,
+                placements,
+                caret.origin.x.0,
+                caret.origin.y.0,
+                width,
+                caret.height.0,
+            ))
+        })
+        .flatten()
+    }
+
+    fn text_range_rects(&self, node: NodeId, range: Range<usize>) -> Vec<Rect<DevicePx, Device>> {
+        self.with_located(node, |located, placements| {
+            located
+                .bands(range)
+                .into_iter()
+                .map(|band| {
+                    placed_rect(
+                        located,
+                        placements,
+                        band.origin.x.0,
+                        band.origin.y.0,
+                        band.size.width.0,
+                        band.size.height.0,
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    fn text_line_rects(&self, node: NodeId) -> Vec<Rect<DevicePx, Device>> {
+        self.with_located(node, |located, placements| {
+            located
+                .lines
+                .lines()
+                .iter()
+                .map(|line| {
+                    let geometry = &line.geometry;
+                    placed_rect(
+                        located,
+                        placements,
+                        geometry.offset.0,
+                        geometry.top.0,
+                        geometry.width.0,
+                        geometry.height.0,
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
     fn border_box(&self, node: NodeId) -> Option<Rect<DevicePx, Device>> {
         let key = self.key_of(node)?;
         let layout = self.layout.borrow();
@@ -775,10 +919,36 @@ impl ViewHost for RuntimeHost {
         ));
     }
 
+    fn set_text_entry(&self, node: NodeId, caret: Option<Rect<DevicePx, Device>>) {
+        let Some(key) = self.key_of(node) else {
+            return;
+        };
+        let changed = self.text_entries.borrow_mut().insert(key, caret) != Some(caret);
+        if changed {
+            // The next frame reports the new caret to the input method.
+            use zgui_reactive::FrameWaker;
+            self.waker.wake();
+        }
+    }
+
+    fn remove_text_entry(&self, node: NodeId) {
+        // The key alone, without a liveness check: the element is often gone before its guard.
+        let Some(key) = zgui_view_dom::id::to_document(node) else {
+            return;
+        };
+        if self.text_entries.borrow_mut().remove(&key).is_some() {
+            use zgui_reactive::FrameWaker;
+            self.waker.wake();
+        }
+    }
+
     fn is_text_entry(&self, node: NodeId) -> bool {
         let Some(key) = self.key_of(node) else {
             return false;
         };
+        if self.text_entries.borrow().contains_key(&key) {
+            return true;
+        }
         let document = self.document.borrow();
         crate::editing::Editors::holds_text(&document, key)
     }
@@ -917,6 +1087,39 @@ fn translate(direction: FocusMove) -> zgui_input::FocusDirection {
         // traversal a component writes means by "onwards".
         _ => zgui_input::FocusDirection::Next,
     }
+}
+
+/// Where a paragraph's content box is on the window, with the translation of its coordinate
+/// system applied.
+fn text_origin(
+    located: &crate::caret::Located,
+    placements: &zgui_scene::Placements,
+) -> zgui_geom::Point<DevicePx, Device> {
+    let corner = Rect::new(
+        located.origin,
+        zgui_geom::Size::new(DevicePx(0.0), DevicePx(0.0)),
+    );
+    zgui_layout::fragment::transform::placed::onto_device(corner, located.transform, placements)
+        .origin
+}
+
+/// A rectangle given in a paragraph's own coordinates, placed on the window.
+fn placed_rect(
+    located: &crate::caret::Located,
+    placements: &zgui_scene::Placements,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> Rect<DevicePx, Device> {
+    let rect = Rect::new(
+        zgui_geom::Point::new(
+            DevicePx(located.origin.x.0 + x),
+            DevicePx(located.origin.y.0 + y),
+        ),
+        zgui_geom::Size::new(DevicePx(width), DevicePx(height)),
+    );
+    zgui_layout::fragment::transform::placed::onto_device(rect, located.transform, placements)
 }
 
 #[cfg(test)]

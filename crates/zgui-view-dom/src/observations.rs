@@ -149,6 +149,7 @@ impl Observations {
             Observed::BorderSize,
             Observed::ContentSize,
             Observed::ScrollPosition,
+            Observed::ScrollViewport,
         ] {
             if self.entries.contains_key(&(node, what)) {
                 mask |= bit(what);
@@ -164,8 +165,12 @@ fn bit(what: Observed) -> ObservedMask {
         Observed::BorderBox => ObservedMask::BORDER_BOX,
         Observed::BorderSize => ObservedMask::BORDER_SIZE,
         Observed::ContentSize => ObservedMask::CONTENT_SIZE,
-        // A scroll position is an offset and a scrollport together, so watching it watches both.
-        Observed::ScrollPosition => ObservedMask::SCROLL_OFFSET | ObservedMask::SCROLLPORT,
+        // A scroll position is an offset, a content extent and a scrollport together, so watching
+        // it watches all three. A scroll viewport leaves the content extent out.
+        Observed::ScrollPosition => {
+            ObservedMask::SCROLL_OFFSET | ObservedMask::SCROLL_EXTENT | ObservedMask::SCROLLPORT
+        }
+        Observed::ScrollViewport => ObservedMask::SCROLL_OFFSET | ObservedMask::SCROLLPORT,
         // A measurement this build does not know how to record is watched here and nowhere else:
         // the mask stays as it was, so the document never claims to be watching something it will
         // not deliver.

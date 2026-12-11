@@ -1,7 +1,7 @@
 //! The register's rows, and the probe each one is checked by.
 
 use crate::parity::engine::{EngineStatus, status_of};
-use crate::parity::gap::{inherited_svg, scrollbar_gutter, text_decoration};
+use crate::parity::gap::{inherited_svg, text_decoration};
 use crate::parity::probe::{media_feature_is_accepted, selector_is_accepted};
 use crate::parity::record::Registration;
 
@@ -195,17 +195,5 @@ pub static GAPS: &[Gap] = &[
         owner: "the style engine, then zgui-platform-winit and zgui-runtime",
         status: GapStatus::OutOfReachThenWork,
         probe: GapProbe::MediaFeatureRejected("prefers-reduced-motion: reduce"),
-    },
-    Gap {
-        subject: "scrollbar-gutter",
-        reason: "stopping the window scrolling behind a modal surface means `overflow: hidden` on                  the root, which takes the scrollbar away and gives its gutter back to the                  content — so the page re-wraps and jumps sideways on the frame a dialog opens.                  The property that reserves the gutter is generated only for another engine, so                  its name is unknown to the parser and a declaration using it is dropped whole;                  layout's own scroll lock, which keeps the gutter a container was already                  reserving, is reachable from nothing above layout",
-        instead: "keep the gutter yourself while a surface is up: `padding-right` on the scrolling \
-                  element of the width the scrollbar reserves, applied by the same class that locks \
-                  the scroll. A page whose scroll region is inside a fixed-size frame — which is \
-                  what a desktop window usually is — never gives the gutter back and needs nothing",
-        patch: "generate the property for this engine and read it where a scroll region reserves                 its gutter, or expose layout's existing lock through the view layer so a modal                 surface can take it",
-        owner: "the style engine, then zgui-layout and zgui-view",
-        status: GapStatus::OutOfReachThenWork,
-        probe: GapProbe::LonghandsUnknown(scrollbar_gutter::REGISTERED),
     },
 ];

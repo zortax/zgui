@@ -4,6 +4,7 @@
 //! once for one device, and the store interns one engine style per box from it and the box's
 //! variant; the engine borrows that style by reference for as long as it needs it.
 
+pub mod bar;
 pub mod calc;
 pub mod convert;
 pub(crate) mod engine;
@@ -34,11 +35,12 @@ pub(crate) fn same_cascade(held: &ComputedStyle, style: &ComputedStyle) -> bool 
 pub struct DeviceStyle {
     /// Device pixels per CSS pixel.
     pub scale: f32,
-    /// How wide a scrollbar is, in device pixels.
-    ///
-    /// This is not a CSS property in this build — the longhand that would carry it is generated
-    /// only for another engine — so it comes from the theme.
+    /// How thick a scrollbar is, in device pixels, for `scrollbar-width: auto`.
     pub scrollbar_width: f32,
+    /// How thick a scrollbar is, in device pixels, for `scrollbar-width: thin`.
+    pub scrollbar_thin_width: f32,
+    /// Whether scrollbars are drawn over the content, with no gutter.
+    pub overlay_scrollbars: bool,
 }
 
 impl Default for DeviceStyle {
@@ -46,6 +48,8 @@ impl Default for DeviceStyle {
         Self {
             scale: 1.0,
             scrollbar_width: 15.0,
+            scrollbar_thin_width: 8.0,
+            overlay_scrollbars: false,
         }
     }
 }

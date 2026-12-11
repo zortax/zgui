@@ -198,10 +198,17 @@ impl Window {
         // routing block because the queue it goes on is on the window and the block holds the
         // window's document borrowed.
         let mut crossed: Option<(zgui_input::Moved, zgui_vocab::PointerEvent)> = None;
+        // The overlay bar the pointer is over, read for a move while the bars are overlay ones.
+        let mut over_bar: Option<Option<zgui_dom::NodeKey>> = None;
+        let now = self.clock.now();
+        let overlay = self.scrollbars.is_overlay();
+        let delay = self.scrollbars.hide_delay();
         let (target, steps, default) = {
             let document = self.document.borrow();
             let layout = self.layout.borrow();
             let filter = self.engine.filter();
+            let bars = &self.overlay;
+            let shown = |key| overlay && bars.is_shown(key, now, delay);
             let world = zgui_input::World {
                 document: &document,
                 layout: &layout,
@@ -210,9 +217,26 @@ impl Window {
                 spatial: &self.scene.spatial,
                 scale: zgui_geom::Scale::new(self.scale),
                 filter: &filter,
+                overlay_shown: &shown,
             };
             match event {
                 SurfaceEvent::Pointer { action, event, .. } => {
+                    if overlay
+                        && matches!(
+                            action,
+                            zgui_vocab::PointerAction::Moved | zgui_vocab::PointerAction::Left
+                        )
+                    {
+                        let point = zgui_input::normalize::pointer::device_position(
+                            event,
+                            zgui_geom::Scale::new(self.scale),
+                        );
+                        over_bar = Some(
+                            (*action == zgui_vocab::PointerAction::Moved)
+                                .then(|| world.overlay_bar_at(point))
+                                .flatten(),
+                        );
+                    }
                     let routed = self
                         .router
                         .pointer(&world, *action, event, modifiers, timestamp);
@@ -255,6 +279,17 @@ impl Window {
                 }
             }
         };
+
+        if overlay {
+            let mut changed = false;
+            if let Some(over) = over_bar {
+                changed |= self.overlay.hover(over, now);
+            }
+            self.overlay.hold(self.router.held_bar(), now);
+            if changed {
+                self.request_frame();
+            }
+        }
 
         // Before the event that caused them, because that is the order a handler needs and the
         // order the browser event model uses: a control is told the pointer arrived on it before it
@@ -538,7 +573,8 @@ impl Window {
         };
         let stepped = {
             let layout = self.layout.borrow();
-            crate::caret::Located::of(&layout, &self.text, node).and_then(|located| {
+            let text = self.text.borrow();
+            crate::caret::Located::of(&layout, &*text, node).and_then(|located| {
                 located.line_step(
                     self.editors.to_shown(node, selection.focus),
                     selection.affinity,
@@ -595,6 +631,22 @@ impl Window {
     /// visible, and is not wrong about which surface or which element is being typed into.
     fn caret_area(&self, node: zgui_dom::NodeKey) -> Option<zgui_platform::TextInput> {
         // A secure field asks the input method for a password purpose: no prediction, no learning.
+        if let Some(entry) = self.host.text_entry(node) {
+            let area = match entry {
+                Some(caret) => caret,
+                None => {
+                    let layout = self.layout.borrow();
+                    let first = *layout.boxes_of(node).first()?;
+                    layout.layout_of(first)?.border_box()
+                }
+            };
+            return Some(zgui_input::ime::caret_area(
+                area.origin,
+                area.size.height,
+                zgui_geom::Scale::new(self.scale),
+                zgui_platform::TextInputPurpose::Normal,
+            ));
+        }
         let purpose = if self.editors.is_secure(node) {
             zgui_platform::TextInputPurpose::Password
         } else {
@@ -643,6 +695,7 @@ impl Window {
         let editable = focused.filter(|node| {
             let document = self.document.borrow();
             crate::editing::Editors::is_editable(&document, *node)
+                || self.host.text_entry(*node).is_some()
         });
         let area = editable.and_then(|node| self.caret_area(node));
         if let Some(told) = self.ime.focused(editable, area) {
@@ -910,6 +963,7 @@ impl Window {
                 spatial: &self.scene.spatial,
                 scale: zgui_geom::Scale::new(self.scale),
                 filter: &filter,
+                overlay_shown: &|_| false,
             };
             // A script's move borrows the ring decision from how the user last interacted; the
             // cause recorded below stays programmatic, because *why* focus moved is a different

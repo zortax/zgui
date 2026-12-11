@@ -75,6 +75,8 @@ pub(crate) struct WindowShared {
     pub(crate) presented: ArcRwSignal<bool>,
     /// Whether the window is maximised.
     pub(crate) maximized: ArcRwSignal<bool>,
+    /// Whether the window's document is styled against a dark preference.
+    pub(crate) dark: ArcRwSignal<bool>,
     /// How the window fills the screen, if it does.
     pub(crate) fullscreen: ArcRwSignal<Option<FullscreenMode>>,
     /// Why the window closed, once it has.
@@ -117,6 +119,7 @@ impl WindowHandle {
                 occluded: ArcRwSignal::new(false),
                 presented: ArcRwSignal::new(false),
                 maximized: ArcRwSignal::new(false),
+                dark: ArcRwSignal::new(false),
                 fullscreen: ArcRwSignal::new(None),
                 close_reason: ArcRwSignal::new(None),
                 lock_keys: ArcRwSignal::new(Modifiers::NONE),
@@ -215,6 +218,13 @@ impl WindowHandle {
     /// Records whether the desktop says nothing of the window is visible.
     pub(crate) fn set_occluded(&self, occluded: bool) {
         self.shared.occluded.set(occluded);
+    }
+
+    /// Records the colour scheme the window's document is styled against.
+    pub(crate) fn set_dark(&self, dark: bool) {
+        if self.shared.dark.get_untracked() != dark {
+            self.shared.dark.set(dark);
+        }
     }
 
     /// Records that a frame of the window reached the screen.
@@ -325,6 +335,15 @@ impl WindowHandle {
     /// desktop. A lock screen reads it to know that every output shows the lock.
     pub fn presented(&self) -> Signal<bool> {
         self.shared.presented.clone().into()
+    }
+
+    /// Whether the window's document is styled against a dark preference: what
+    /// `prefers-color-scheme: dark` answers in its style sheets.
+    ///
+    /// Code that resolves colours in Rust, such as a drawing whose palette has a light and a dark
+    /// set, reads this to pick the set the style sheets pick.
+    pub fn prefers_dark(&self) -> Signal<bool> {
+        self.shared.dark.clone().into()
     }
 
     /// Whether the window is maximised.

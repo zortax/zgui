@@ -306,8 +306,8 @@ pub struct Window {
     /// claimed. This is the way back from the element the style engine reports to the slot its
     /// glyphs actually read.
     text_slots: crate::window::brushes::TextSlots,
-    /// The text engine.
-    text: Box<dyn TextEngine>,
+    /// The text engine, shared with the host so that a view can ask where text was laid out.
+    text: crate::text::SharedText,
     /// What puts the display list on the screen.
     renderer: Box<dyn Renderer>,
     /// What is hovered, pressed, focused and captured.
@@ -355,6 +355,12 @@ pub struct Window {
         zgui_view::ScrollTarget,
         zgui_view::ScrollBehavior,
     )>,
+    /// The nodes views asked to keep in place across the next layout pass, with where each one
+    /// sat in its scroll container's content when the request was carried out.
+    owed_anchors: Vec<(zgui_dom::NodeKey, zgui_geom::Point<DevicePx, Device>)>,
+    /// The anchors the last layout pass of this frame kept, with where that pass put them. A
+    /// relayout in the same frame keeps them again, from there.
+    carried_anchors: Vec<(zgui_dom::NodeKey, zgui_geom::Point<DevicePx, Device>)>,
     /// When the earliest contact still being held becomes a long press.
     ///
     /// Kept as a moment on the loop's own clock rather than derived when the park is computed,
@@ -458,6 +464,10 @@ pub struct Window {
     translucent: bool,
     /// How this window antialiases its text.
     text_antialiasing: text_aa::TextAntialiasing,
+    /// How it shows its scrollbars.
+    scrollbars: crate::Scrollbars,
+    /// When each scroll container's overlay bars show and hide.
+    overlay: crate::window::scroll::overlay::OverlayBars,
     /// The stripe order the last frame drew per-channel text coverage for, or `None` when it drew
     /// one coverage for each pixel.
     subpixel_order: Option<zgui_render::SubpixelOrder>,
@@ -685,6 +695,7 @@ impl Window {
             }
             sheets.push(handle);
         }
+        let text: crate::text::SharedText = Rc::new(RefCell::new(text));
         let gate = Arc::clone(waker.gate());
         let scope = zgui_reactive::Mounted::new();
         let host = scope.with(|| {
@@ -699,6 +710,7 @@ impl Window {
             ))
         });
         host.set_scale(scale);
+        host.set_text_engine(Rc::clone(&text));
         let host_handle = HostHandle::from_rc(Rc::clone(&host) as Rc<dyn zgui_view::ViewHost>);
 
         let cx = BuildCxOwned::new(
@@ -794,6 +806,8 @@ impl Window {
             lifted: Vec::new(),
             owed_scrolls: Vec::new(),
             carried_scrolls: Vec::new(),
+            owed_anchors: Vec::new(),
+            carried_anchors: Vec::new(),
             long_press_due: None,
             editors: crate::editing::Editors::new(),
             carets: crate::caret::Carets::new(),
@@ -818,6 +832,8 @@ impl Window {
             scheme: viewport.scheme,
             translucent: false,
             text_antialiasing: text_aa::TextAntialiasing::default(),
+            scrollbars: crate::Scrollbars::classic(),
+            overlay: Default::default(),
             subpixel_order: None,
             occluded: false,
             surface_focused: true,
@@ -1219,14 +1235,15 @@ impl Window {
     /// How many paragraphs the text engine holds shaped, for a memory report.
     #[doc(hidden)]
     pub fn shaped_held(&self) -> crate::text::ShapedHeld {
-        self.text.shaped_held()
+        self.text.borrow().shaped_held()
     }
 
     /// How many brush slots the text engine's table has in use, and how many keys resolve to
     /// one, for a memory report.
     #[doc(hidden)]
     pub fn text_brushes_held(&mut self) -> (usize, usize) {
-        let table = self.text.text_paints();
+        let mut text = self.text.borrow_mut();
+        let table = text.text_paints();
         (table.in_use(), table.keys())
     }
 
@@ -1379,6 +1396,19 @@ impl Window {
             self.text_antialiasing = antialiasing;
             self.request_frame();
         }
+    }
+
+    /// States how this window shows its scrollbars, from the next layout on.
+    pub fn set_scrollbars(&mut self, scrollbars: crate::Scrollbars) {
+        if self.scrollbars != scrollbars {
+            self.scrollbars = scrollbars;
+            self.request_frame();
+        }
+    }
+
+    /// How this window shows its scrollbars.
+    pub fn scrollbars(&self) -> crate::Scrollbars {
+        self.scrollbars
     }
 
     /// Returns how this window antialiases its text.

@@ -70,6 +70,21 @@ impl Tween {
         self.elapsed = Duration::ZERO;
     }
 
+    /// Moves the start and the destination by `by`, keeping the progress.
+    ///
+    /// For content that moved under a running scroll: the motion keeps its pace and lands at the
+    /// same place in the content.
+    pub fn shift(&mut self, by: Point<DevicePx, Device>) {
+        self.from = Point::new(
+            DevicePx(self.from.x.0 + by.x.0),
+            DevicePx(self.from.y.0 + by.y.0),
+        );
+        self.to = Point::new(
+            DevicePx(self.to.x.0 + by.x.0),
+            DevicePx(self.to.y.0 + by.y.0),
+        );
+    }
+
     /// Advances it by `elapsed`.
     pub fn advance(&mut self, elapsed: Duration) -> Step {
         self.elapsed = (self.elapsed + elapsed).min(Self::DURATION);

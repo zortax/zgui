@@ -169,11 +169,19 @@ fn row_extents(
     rows
 }
 
+/// Where the port's content is clipped at the bottom: the 120-pixel port less the 15-pixel
+/// horizontal bar that `overflow: scroll` reserves. A point below it is on the bar.
+const CONTENT_BOTTOM: f32 = 105.0;
+
 /// Which row index covers `y`, counting rows from the top of the list.
 ///
 /// The rows are all the same height and are laid out in order, so the row's position in the sorted
-/// extents *is* its index — which is what makes the answer independent of the hit index.
+/// extents *is* its index — which is what makes the answer independent of the hit index. A point on
+/// the horizontal bar covers no row.
 fn row_at(extents: &[(f32, f32)], y: f32) -> Option<usize> {
+    if y >= CONTENT_BOTTOM {
+        return None;
+    }
     extents
         .iter()
         .position(|(top, bottom)| y >= *top && y < *bottom)

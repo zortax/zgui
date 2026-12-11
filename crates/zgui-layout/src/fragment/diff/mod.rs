@@ -852,7 +852,7 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
             placed.descent = placed.content_descent(content.id);
             leading = own.difference(Dirty::SCROLL);
             if space_stable && let Some(by) = content.moved {
-                self.scroll_content(&placed, previous, by);
+                self.scroll_content(key, &placed, previous, by);
                 content_moved = Some(by);
             }
         }
@@ -1231,7 +1231,16 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
     /// so nothing else is damaged on their behalf. A child born or changed in the same frame is
     /// composed and damages what it draws. The hit index is told that what is under a point
     /// changed, because no entry did.
-    fn scroll_content(&mut self, placed: &Placed, previous: Option<Held>, by: (f32, f32)) {
+    ///
+    /// Overlay bars lie over the port and stay in place as the content moves, so their strips are
+    /// drawn again on top of the moved pixels.
+    fn scroll_content(
+        &mut self,
+        key: BoxKey,
+        placed: &Placed,
+        previous: Option<Held>,
+        by: (f32, f32),
+    ) {
         self.moves.moved(by);
         if let Some(held) = previous {
             absorb(
@@ -1242,6 +1251,13 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
         let port = self.device_now(placed.padding_box, placed.anchor);
         if let Some(port) = self.admitted(placed.descent.clip).cut(port) {
             absorb(self.damage, port);
+        }
+        for strip in crate::scroll_region::bar::place::overlay_strips(
+            placed.padding_box,
+            self.store.overlay_bars(key),
+        ) {
+            let strip = self.device_now(strip, placed.anchor);
+            self.damage_beyond_a_move(strip, self.admitted(placed.descent.clip));
         }
         self.hit.note_space_moved();
     }
@@ -1624,9 +1640,10 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
         // slots its bars occupy — a name is what the hit index, the recorded painting and last
         // frame's damage all refer to, and reuse stops at the first slot that draws something else.
         if let Some(layout) = self.store.layout_of(key) {
+            let overlay = self.store.overlay_bars(key);
             self.scratch
                 .kinds
-                .extend(crate::scroll_region::bar::kinds(&layout));
+                .extend(crate::scroll_region::bar::kinds(&layout, overlay));
         }
     }
 
@@ -1817,6 +1834,7 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
             content_box: placed.content_box,
             content,
             offset,
+            overlay: self.store.overlay_bars(key),
         }
     }
 

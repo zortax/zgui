@@ -261,6 +261,12 @@ impl StyleTable {
             .expect("a pass lowers every style before reading any")
     }
 
+    /// What the style in `slot` says about scrollbars, once it has been lowered.
+    pub(crate) fn bar(&self, slot: StyleSlot) -> Option<crate::style::bar::BarStyle> {
+        let entry = self.entries.get(slot.0 as usize)?.as_ref()?;
+        entry.lowered.as_ref().map(|lowered| lowered.bar)
+    }
+
     /// How many `calc()` expressions the lowerings hold.
     /// What one `calc()` identifier evaluates to at `basis`, in device pixels.
     pub(crate) fn resolve_calc_id(&self, id: cephal::style::CalcId, basis: f32) -> f32 {
@@ -441,6 +447,7 @@ mod tests {
         table.ensure_lowered(DeviceStyle {
             scale: 1.0,
             scrollbar_width: 15.0,
+            ..DeviceStyle::default()
         });
         assert_eq!(
             table.lowered(slot).template.size.width,
@@ -450,6 +457,7 @@ mod tests {
         table.ensure_lowered(DeviceStyle {
             scale: 2.0,
             scrollbar_width: 15.0,
+            ..DeviceStyle::default()
         });
         assert_eq!(
             table.lowered(slot).template.size.width,

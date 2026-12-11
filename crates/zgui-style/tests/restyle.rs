@@ -41,6 +41,8 @@ mod moved;
 mod negation;
 #[path = "restyle/pass.rs"]
 mod pass;
+#[path = "restyle/registered.rs"]
+mod registered;
 #[path = "restyle/scope.rs"]
 mod scope;
 #[path = "restyle/settling.rs"]

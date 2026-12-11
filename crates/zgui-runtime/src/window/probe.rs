@@ -50,6 +50,7 @@ impl Window {
             spatial: &self.scene.spatial,
             scale: zgui_geom::Scale::new(self.scale),
             filter: &filter,
+            overlay_shown: &|_| false,
         };
         world.chain_at(point).path().to_vec()
     }

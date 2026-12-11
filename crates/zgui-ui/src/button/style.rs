@@ -158,10 +158,7 @@ style! { pub ButtonStyle =>
         color: var(--zui-color-accent-foreground);
     }"
 
-":scope[data-variant=\"link\"] {
-        color: var(--zui-color-primary);
-        text-underline-offset: 4px;
-    }"
+":scope[data-variant=\"link\"] { color: var(--zui-color-primary); }"
 ":scope[data-variant=\"link\"]:hover { text-decoration-line: underline; }"
 
 // Every interaction state is CSS. There is no signal called `hovered` anywhere in this crate,

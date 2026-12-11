@@ -14,6 +14,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use zgui_dom::NodeKey;
 use zgui_dom::side::BoxKey;
+use zgui_layout::BoxKind;
 use zgui_layout::fragment::diff::pixels;
 use zgui_layout::tree::store::LayoutStore;
 use zgui_scene::{PaintSlot, TextPaint, TextPaintTable};
@@ -432,8 +433,12 @@ pub(crate) fn apply(
 ///
 /// A nested inline box has no rectangle of its own size, so its colour is in no paint record of
 /// its own. The lines of the box that holds it paint its glyphs, with the colour of the slot as the
-/// record encoded it. A box with a rectangle of its own needs nothing here: its own record misses
-/// when its style moves.
+/// record encoded it.
+///
+/// A box with a rectangle of its own keeps its lines in its own record, which misses when its
+/// style moves. The boxes it generates without an element of their own do not: a flex or grid
+/// container makes its text a flex item of its own (a text run, or an anonymous wrapper), whose
+/// record a recolour proves to stand. Those boxes are holders too.
 fn inline_text_holders(nodes: &[NodeKey], layout: &LayoutStore) -> FxHashSet<BoxKey> {
     let mut holders = FxHashSet::default();
     for node in nodes {
@@ -447,10 +452,29 @@ fn inline_text_holders(nodes: &[NodeKey], layout: &LayoutStore) -> FxHashSet<Box
             }
             if at != *key {
                 holders.insert(at);
+            } else {
+                inheriting_children(at, layout, &mut holders);
             }
         }
     }
     holders
+}
+
+/// Adds the boxes below `key` that take its style rather than an element's own: anonymous
+/// wrappers, text runs and marks, down to the first box an element generated.
+fn inheriting_children(key: BoxKey, layout: &LayoutStore, into: &mut FxHashSet<BoxKey>) {
+    let Some(box_) = layout.get(key) else {
+        return;
+    };
+    for child in &box_.children {
+        if layout
+            .get(*child)
+            .is_some_and(|child| child.kind != BoxKind::Element)
+            && into.insert(*child)
+        {
+            inheriting_children(*child, layout, into);
+        }
+    }
 }
 
 impl Window {

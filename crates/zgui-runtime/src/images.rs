@@ -65,6 +65,13 @@ pub trait SourceLoader {
 
     /// The image `src` names, scaled down until its long edge fits `long_edge`.
     fn pixels(&self, src: String, long_edge: u32) -> Loading<LoadedPixels>;
+
+    /// Whether this loader answers for `src`. A source it does not claim is a path on disk, read
+    /// and decoded as without a loader. Every source by default.
+    fn claims(&self, src: &str) -> bool {
+        let _ = src;
+        true
+    }
 }
 
 /// One answer of a [`SourceLoader`] in flight: the result, or why there is none.
@@ -94,9 +101,11 @@ pub fn set_source_loader(loader: Rc<dyn SourceLoader>) {
     LOADER.with(|held| *held.borrow_mut() = Some(loader));
 }
 
-/// The loader that is set, if one is.
-fn source_loader() -> Option<Rc<dyn SourceLoader>> {
-    LOADER.with(|held| held.borrow().clone())
+/// The loader that is set and claims `src`, if one is.
+fn source_loader(src: &str) -> Option<Rc<dyn SourceLoader>> {
+    LOADER
+        .with(|held| held.borrow().clone())
+        .filter(|loader| loader.claims(src))
 }
 
 /// The error of a loader that could not produce the image.
@@ -1028,7 +1037,7 @@ fn intrinsic_of(native: Size<u32, Device>) -> Intrinsic {
 /// apply the result.
 fn kick_probe(key: SourceKey, completed: DecodeQueue) {
     if let SourceKey::Path(src) = &key
-        && let Some(loader) = source_loader()
+        && let Some(loader) = source_loader(src)
     {
         let measuring = loader.size(src.clone());
         zgui_reactive::spawn_local(async move {
@@ -1074,7 +1083,7 @@ fn kick_decode(key: SourceKey, class: Class, completed: DecodeQueue, limits: zgu
         DecodedVariant { decoded, mips }
     };
     if let SourceKey::Path(src) = &key
-        && let Some(loader) = source_loader()
+        && let Some(loader) = source_loader(src)
     {
         let loading = loader.pixels(src.clone(), class.min(limits.max_dimension));
         zgui_reactive::spawn_local(async move {
@@ -1257,6 +1266,34 @@ mod tests {
             Some(1024),
             "nothing covers 2000, so the largest stands in while the decode runs"
         );
+    }
+
+    /// A loader that answers for one scheme only.
+    struct Scheme;
+
+    impl SourceLoader for Scheme {
+        fn size(&self, _: String) -> Loading<(u32, u32)> {
+            Box::pin(async { Ok((1, 1)) })
+        }
+
+        fn pixels(&self, _: String, _: u32) -> Loading<LoadedPixels> {
+            Box::pin(async { Err("unused".to_owned()) })
+        }
+
+        fn claims(&self, src: &str) -> bool {
+            src.starts_with("app:")
+        }
+    }
+
+    #[test]
+    fn a_source_the_loader_does_not_claim_stays_a_path() {
+        set_source_loader(Rc::new(Scheme));
+        assert!(source_loader("app:page/1").is_some());
+        assert!(
+            source_loader("/tmp/photo.png").is_none(),
+            "an unclaimed source is read from disk"
+        );
+        LOADER.with(|held| held.borrow_mut().take());
     }
 
     #[test]

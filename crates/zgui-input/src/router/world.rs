@@ -32,6 +32,8 @@ pub struct World<'a> {
     pub scale: Scale<Css, Device>,
     /// Which changes can affect a computed style, so a state write nothing matches costs nothing.
     pub filter: &'a dyn StyleFilter,
+    /// Whether a container's overlay bars are shown, and so take presses.
+    pub overlay_shown: &'a dyn Fn(NodeKey) -> bool,
 }
 
 impl core::fmt::Debug for World<'_> {
@@ -67,7 +69,32 @@ impl World<'_> {
         &self,
         point: Point<DevicePx, Device>,
     ) -> Option<crate::hit::ScrollbarPress> {
-        crate::hit::scrollbar::at(self.layout, self.hit, self.clips, self.spatial, point)
+        crate::hit::scrollbar::overlay_at(
+            self.document.store(),
+            self.layout,
+            self.hit,
+            self.clips,
+            self.spatial,
+            point,
+            self.overlay_shown,
+        )
+        .or_else(|| {
+            crate::hit::scrollbar::at(self.layout, self.hit, self.clips, self.spatial, point)
+        })
+    }
+
+    /// The scroll container whose overlay bar is under `point`, shown or hidden.
+    pub fn overlay_bar_at(&self, point: Point<DevicePx, Device>) -> Option<NodeKey> {
+        crate::hit::scrollbar::overlay_at(
+            self.document.store(),
+            self.layout,
+            self.hit,
+            self.clips,
+            self.spatial,
+            point,
+            &|_| true,
+        )
+        .map(|press| press.container)
     }
 
     /// The path holding only the document's root element.

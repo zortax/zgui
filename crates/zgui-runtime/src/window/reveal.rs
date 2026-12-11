@@ -90,7 +90,8 @@ impl Window {
     ) -> Option<CaretInPort> {
         let layout = self.layout.borrow();
         let region = code_region_of_element(&layout, node)?;
-        let located = Located::laid_out(&layout, &self.text, node)?;
+        let text = self.text.borrow();
+        let located = Located::laid_out(&layout, &*text, node)?;
         let caret = located.caret(offset, affinity)?;
         let container = *layout.boxes_of(node).first()?;
         let (text, _) =

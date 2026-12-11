@@ -27,6 +27,7 @@ use zgui_dom::side::observed::{ObservationSlots, ObservedMask};
 use zgui_profile::{Counter, counter};
 use zgui_view::ObservedValue;
 
+use crate::host::Command;
 use crate::window::Window;
 
 /// The most passes a delivery is allowed to take before it is truncated.
@@ -60,6 +61,7 @@ impl Window {
                 zgui_reactive::flush,
             )
             .needs_another_frame;
+            self.owe_issued_scrolls();
             self.restyle_and_relayout_after_delivery();
         }
         // The last pass delivered and laid out again. Whether that moved anything watched is a
@@ -79,6 +81,25 @@ impl Window {
             );
         }
         owed
+    }
+
+    /// Owes the scrolls the delivery's handlers asked for, so the relayout below carries them out.
+    ///
+    /// A reader that changes content in answer to a measurement often has to scroll with it in the
+    /// same frame: a virtualised list that builds rows above the reader keeps them in place with an
+    /// anchor. Left in the queue, the scroll waits for the next frame and the frame between shows
+    /// the content moved. Other commands wait for the next frame as before.
+    fn owe_issued_scrolls(&mut self) {
+        for command in self.host.take_scroll_commands() {
+            if let Command::Scroll {
+                node,
+                target,
+                behavior,
+            } = command
+            {
+                self.owe_scroll(node, target, behavior);
+            }
+        }
     }
 
     /// Every watched node, and what its watchers were last told.
@@ -130,19 +151,27 @@ impl Window {
                 self.dom
                     .deliver(node, ObservedValue::ContentSize(measured.content_size));
             }
-            let scrolled = measured.scroll_offset != held.scroll_offset
-                || measured.content_size != held.content_size
+            let moved = measured.scroll_offset != held.scroll_offset
                 || measured.scrollport != held.scrollport;
-            if held
-                .mask
-                .intersects(ObservedMask::SCROLL_OFFSET | ObservedMask::SCROLLPORT)
-                && scrolled
+            if held.mask.contains(ObservedMask::SCROLL_EXTENT)
+                && (moved || measured.content_size != held.content_size)
             {
                 self.dom.deliver(
                     node,
                     ObservedValue::ScrollPosition(zgui_view::ScrollPosition {
                         offset: measured.scroll_offset,
                         content_size: measured.content_size,
+                        scrollport: measured.scrollport,
+                    }),
+                );
+            }
+            // Handed to the viewport's watchers, if the node has any: a node watched only for its
+            // whole position has no entry here, and the registry drops the value.
+            if moved {
+                self.dom.deliver(
+                    node,
+                    ObservedValue::ScrollViewport(zgui_view::ScrollViewport {
+                        offset: measured.scroll_offset,
                         scrollport: measured.scrollport,
                     }),
                 );
@@ -189,22 +218,26 @@ impl Window {
             Some(rect) if mask.contains(ObservedMask::BORDER_SIZE) => rect.size,
             _ => held.border_size,
         };
-        let (content_size, scroll_offset, scrollport) =
-            if scrolls || mask.contains(ObservedMask::CONTENT_SIZE) {
-                let region = zgui_layout::scroll_region::region_of(&layout, first);
-                let content = region.map_or(resolved.content_box().size, |region| region.content);
-                if scrolls {
-                    (
-                        content,
-                        self.scroll.borrow().offset_of(key),
-                        region.map_or(resolved.padding_box().size, |region| region.scrollport.size),
-                    )
-                } else {
-                    (content, held.scroll_offset, held.scrollport)
-                }
+        let extent = mask.intersects(ObservedMask::SCROLL_EXTENT | ObservedMask::CONTENT_SIZE);
+        let (content_size, scroll_offset, scrollport) = if scrolls || extent {
+            let region = zgui_layout::scroll_region::region_of(&layout, first);
+            let content = if extent {
+                region.map_or(resolved.content_box().size, |region| region.content)
             } else {
-                (held.content_size, held.scroll_offset, held.scrollport)
+                held.content_size
             };
+            if scrolls {
+                (
+                    content,
+                    self.scroll.borrow().offset_of(key),
+                    region.map_or(resolved.padding_box().size, |region| region.scrollport.size),
+                )
+            } else {
+                (content, held.scroll_offset, held.scrollport)
+            }
+        } else {
+            (held.content_size, held.scroll_offset, held.scrollport)
+        };
         Some(ObservationSlots {
             mask,
             border_box,

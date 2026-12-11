@@ -95,7 +95,10 @@ pub fn ModalSurface(
                         dismiss_on_outside_press = dismiss_on_outside_press,
                         dismiss_on_escape = dismiss_on_escape
                     ) {
-                        FocusScope(options = {FocusTrapOptions::MODAL}, class = "zui-overlay-scope") {
+                        // The trap follows `open`, not the mount: a surface on its way out gives
+                        // focus back as its exit starts, so a key pressed during the exit reaches
+                        // what the surface was opened from rather than a field nobody can see.
+                        FocusScope(trapped = open, options = {FocusTrapOptions::MODAL}, class = "zui-overlay-scope") {
                             OverlaySurface(
                                 state = state,
                                 role = role,
