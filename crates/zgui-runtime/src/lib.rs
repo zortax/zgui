@@ -87,6 +87,7 @@ mod order;
 pub mod parity;
 pub mod probe;
 pub mod replaced;
+mod scrollbars;
 pub mod selection;
 pub mod text;
 pub mod timer;
@@ -117,6 +118,7 @@ pub use crate::lock::{LockError, LockHandle, SessionLock};
 pub use crate::monitors::{try_use_monitors, use_monitors};
 pub use crate::probe::FrameProbe;
 pub use crate::replaced::{IntrinsicTable, ReplacedMux};
+pub use crate::scrollbars::{ScrollbarMode, Scrollbars};
 pub use crate::selection::Selections;
 pub use crate::text::TextEngine;
 pub use crate::timer::Timers;
@@ -132,3 +134,5 @@ pub use crate::windows::{
     try_use_windows, use_input_region, use_window, use_windows,
 };
 pub use crate::windows::{LayerOptions, PopupOptions, WindowOptions};
+/// The decoder behind `image` elements, for a [`SourceLoader`] that decodes bytes it fetched.
+pub use zgui_image as image;

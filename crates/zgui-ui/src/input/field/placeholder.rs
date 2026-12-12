@@ -13,20 +13,17 @@
 //! would push the insertion point along behind it, and the caret of an empty field belongs at the
 //! start of the field rather than at the end of its placeholder.
 
-use zgui::prelude::Attrs;
+use zgui::prelude::*;
+use zgui::reactive::LocalStorage;
 use zgui::view::CustomPropertyName;
 
 /// The custom property a field's placeholder text is carried in, without its leading dashes.
 pub(crate) const PLACEHOLDER: &str = "zui-field-placeholder";
 
-/// Adds the placeholder text to what a field's element carries, when it has one.
-pub(crate) fn declared(attrs: Attrs, placeholder: Option<&str>) -> Attrs {
-    let Some(text) = placeholder else {
-        return attrs;
-    };
-    let quoted = quote(text);
+/// Adds the placeholder text to what a field's element carries, following it as it changes.
+pub(crate) fn declared(attrs: Attrs, placeholder: Signal<Option<String>, LocalStorage>) -> Attrs {
     attrs.custom_property(CustomPropertyName::new(PLACEHOLDER), move || {
-        Some(quoted.clone())
+        placeholder.with(|text| text.as_deref().map(quote))
     })
 }
 

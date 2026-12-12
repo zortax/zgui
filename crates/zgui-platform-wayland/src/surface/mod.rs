@@ -154,6 +154,13 @@ impl WaylandSurface {
         })
     }
 
+    /// Tells the shell which window this one belongs to, for a window about to be shown.
+    pub(crate) fn claim_parent(&self) {
+        if let Some(window) = self.role.window() {
+            window.claim_parent(&self.shell, &self.qh, self.id);
+        }
+    }
+
     /// The shell object this surface is.
     pub const fn role(&self) -> &Role {
         &self.role

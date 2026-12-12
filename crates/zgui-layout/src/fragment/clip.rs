@@ -30,9 +30,13 @@ pub fn clips_children(style: &ComputedStyle) -> bool {
 
 /// The chain descendants of this box are drawn under.
 ///
-/// The clip is the *padding* box, because a scrollport's content is clipped inside the border and
-/// not inside the padding, and it takes the box's own corner radii so that content is cut to the
-/// curve rather than to the corner it is inscribed in.
+/// The clip is the *padding* box less the classic scrollbar gutters, because a scrollport's content
+/// is clipped inside the border and inside the bars, and outside the padding. It takes the box's
+/// own corner radii so that content is cut to the curve of each corner. A corner the gutter covers
+/// is square: the bar is between the content and that curve.
+///
+/// `gutter` is the room the classic bars take: the vertical bar's as the width and the horizontal
+/// bar's as the height. Overlay bars take none, and lie over the content.
 ///
 /// `owner` names the box, and the name is the chain's identity: the same box under the same parent
 /// chain is the same chain whatever this frame's layout gave it, so a resize rewrites the stored
@@ -62,6 +66,7 @@ pub fn chain_for_children(
     declared: CustomProperties,
     padding_box: Rect<DevicePx, Device>,
     border: Edges<DevicePx>,
+    gutter: Size<DevicePx, Device>,
     scale: f32,
     shift: Size<DevicePx, Device>,
     space: zgui_scene::SpatialId,
@@ -70,11 +75,27 @@ pub fn chain_for_children(
     if !clips_children(style) {
         return parent;
     }
-    let radii = inner_radii(style, padding_box, border, scale);
+    let mut radii = inner_radii(style, padding_box, border, scale);
+    let square = Vec2::new(DevicePx(0.0), DevicePx(0.0));
+    if gutter.width.0 > 0.0 {
+        radii.top_right = square;
+        radii.bottom_right = square;
+    }
+    if gutter.height.0 > 0.0 {
+        radii.bottom_left = square;
+        radii.bottom_right = square;
+    }
+    let rect = Rect::new(
+        padding_box.origin,
+        Size::new(
+            DevicePx((padding_box.size.width.0 - gutter.width.0).max(0.0)),
+            DevicePx((padding_box.size.height.0 - gutter.height.0).max(0.0)),
+        ),
+    );
     clips.push_named(
         parent,
         ClipLink::RoundedRect {
-            rect: padding_box,
+            rect,
             radii,
             // The clip a box gives its children is cut the way the box is: content inside a
             // squircle card that was clipped to the ellipse those radii describe would show its
@@ -158,6 +179,9 @@ mod tests {
     /// A box nothing has carried anywhere.
     const UNMOVED: Size<DevicePx, Device> = Size::ZERO;
 
+    /// No room taken by classic scrollbars.
+    const NO_GUTTER: Size<DevicePx, Device> = Size::ZERO;
+
     /// A 100 by 50 box at the origin.
     fn rect() -> Rect<DevicePx, Device> {
         Rect::new(
@@ -183,6 +207,7 @@ mod tests {
             CustomProperties::ALL,
             rect(),
             Edges::ZERO,
+            NO_GUTTER,
             1.0,
             UNMOVED,
             zgui_scene::SpatialId::VIEWPORT,
@@ -206,6 +231,7 @@ mod tests {
             CustomProperties::ALL,
             rect(),
             Edges::ZERO,
+            NO_GUTTER,
             1.0,
             UNMOVED,
             zgui_scene::SpatialId::VIEWPORT,
@@ -223,6 +249,7 @@ mod tests {
             CustomProperties::ALL,
             rect().translate(by),
             Edges::ZERO,
+            NO_GUTTER,
             1.0,
             by,
             zgui_scene::SpatialId::VIEWPORT,
@@ -250,6 +277,7 @@ mod tests {
             CustomProperties::ALL,
             rect(),
             Edges::ZERO,
+            NO_GUTTER,
             1.0,
             UNMOVED,
             zgui_scene::SpatialId::VIEWPORT,
@@ -268,6 +296,7 @@ mod tests {
             CustomProperties::ALL,
             wider,
             Edges::ZERO,
+            NO_GUTTER,
             1.0,
             UNMOVED,
             zgui_scene::SpatialId::VIEWPORT,

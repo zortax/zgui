@@ -663,3 +663,169 @@ fn a_custom_property_sets_the_thumb_colour() {
     harness.settle(8);
     assert_eq!(painted_color(&harness, THUMB), Some([0.0, 1.0, 0.0, 1.0]));
 }
+
+#[test]
+fn a_scrollbar_color_set_on_an_ancestor_reaches_a_nested_thumb() {
+    let css = "
+        .outer { display: block; width: 100%; height: 100% }
+        .outer.lime { scrollbar-color: rgb(0, 255, 0) transparent }
+        .panel { display: block; width: 100px; height: 100px; overflow-x: hidden;
+                 overflow-y: scroll }
+        .tall { display: block; width: 100%; height: 200px }
+    ";
+    let lime = zgui_reactive::RwSignal::new_local(false);
+    let mut harness = support::app_with_text(css, move |cx: &mut BuildCx<'_>| {
+        use zgui_reactive::prelude::Get;
+        Box::new(
+            zgui_elements::column()
+                .class("outer")
+                .class_toggle(zgui_interned::ClassName::new("lime"), move || lime.get())
+                .child(
+                    zgui_elements::column()
+                        .class("panel")
+                        .child(zgui_elements::column().class("tall")),
+                )
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+    let grip = bar(&harness, ScrollbarPart::Thumb);
+    // The painted thumb is six pixels wide, centred in the gutter.
+    let thumb = [grip[0] + (grip[2] - 6.0) / 2.0, grip[1], 6.0, grip[3]];
+    assert_eq!(painted_color(&harness, thumb), Some([0.0, 0.0, 0.0, 0.35]));
+    zgui_reactive::prelude::Set::set(&lime, true);
+    harness.settle(8);
+    assert_eq!(
+        painted_color(&harness, thumb),
+        Some([0.0, 1.0, 0.0, 1.0]),
+        "the nested scroller took the inherited colour"
+    );
+}
+
+/// The colours drawn in the gutter of a 400-pixel window, in the order they are drawn.
+fn gutter_colours(
+    harness: &zgui_platform_headless::Harness<zgui_runtime::Runtime>,
+) -> Vec<[f32; 4]> {
+    let scene = window(harness).scene();
+    scene
+        .primitives
+        .quads
+        .iter()
+        .filter(|quad| on_device(scene, quad)[0] >= 400.0 - GUTTER)
+        .filter_map(|quad| quad.fill.id().and_then(|id| scene.paints.get(id)))
+        .filter_map(|paint| match paint {
+            zgui_scene::Paint::Solid(color) => Some(color.to_premultiplied_srgb()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_bar_draws_the_track_and_the_thumb_and_nothing_of_its_box() {
+    let css = "
+        root { display: block; width: 100%; height: 100%; overflow-x: hidden; overflow-y: scroll;
+               scrollbar-color: rgb(0, 0, 255) rgb(0, 255, 0); background-color: #ffffff }
+        .filler { display: block; width: 100%; height: 600px }
+    ";
+    let mut harness = support::app_with_text(css, move |cx: &mut BuildCx<'_>| {
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .child(zgui_elements::column().class("filler"))
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+    assert_eq!(
+        gutter_colours(&harness),
+        vec![[0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]],
+        "the box's white background is not drawn again over the track at the thumb"
+    );
+}
+
+#[test]
+fn content_wider_than_the_port_stays_out_of_the_gutter() {
+    let css = "
+        root { display: block; width: 100%; height: 100%; overflow: auto }
+        .wide { display: block; width: 900px; height: 600px; background-color: #ff0000 }
+    ";
+    let mut harness = support::app_with_text(css, move |cx: &mut BuildCx<'_>| {
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .child(zgui_elements::column().class("wide"))
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+    let thumb = bar(&harness, ScrollbarPart::Thumb);
+    // The wide content is clipped where the gutter starts, so it covers no part of the bar.
+    {
+        let window = window(&harness);
+        let layout = window.layout().borrow();
+        let clip = layout
+            .keys()
+            .into_iter()
+            .flat_map(|key| layout.fragments_of_box(key).to_vec())
+            .filter_map(|frag| layout.fragment(frag))
+            .find(|fragment| fragment.border_box.size.width.0 == 900.0)
+            .map(|fragment| fragment.clip)
+            .expect("the wide box was placed");
+        let bounds = window.scene().clips.bounds(clip);
+        assert!(
+            bounds.right().0 <= 400.0 - GUTTER + 0.01,
+            "the content's clip reaches into the gutter: {bounds:?}"
+        );
+    }
+    let x = thumb[0] + thumb[2] / 2.0;
+    pointer(&mut harness, PointerAction::Pressed, (x, 20.0));
+    pointer(&mut harness, PointerAction::Moved, (x, 80.0));
+    pointer(&mut harness, PointerAction::Released, (x, 80.0));
+    let element = scroller(&harness);
+    assert!(
+        window(&harness).scroll().borrow().offset_of(element).y.0 > 0.0,
+        "the thumb took the press over the content"
+    );
+}
+
+#[test]
+fn a_fixed_box_inside_a_scroller_is_not_clipped_by_it() {
+    let css = "
+        .outer { display: block; width: 100%; height: 100% }
+        .panel { display: block; width: 100px; height: 100px; overflow: auto }
+        .tall { display: block; height: 300px }
+        .pinned { position: fixed; left: 200px; top: 200px; width: 50px; height: 50px }
+    ";
+    let mut harness = support::app_with_text(css, move |cx: &mut BuildCx<'_>| {
+        Box::new(
+            zgui_elements::column()
+                .class("outer")
+                .child(
+                    zgui_elements::column()
+                        .class("panel")
+                        .child(zgui_elements::column().class("tall"))
+                        .child(zgui_elements::column().class("pinned")),
+                )
+                .into_view()
+                .build(cx),
+        )
+    });
+    harness.settle(8);
+    let window = window(&harness);
+    let layout = window.layout().borrow();
+    let pinned = layout
+        .keys()
+        .into_iter()
+        .flat_map(|key| layout.fragments_of_box(key).to_vec())
+        .filter_map(|frag| layout.fragment(frag))
+        .find(|fragment| fragment.border_box.size.width.0 == 50.0)
+        .expect("the fixed box was placed");
+    let bounds = window.scene().clips.bounds(pinned.clip);
+    assert!(
+        bounds.contains_rect(pinned.border_box),
+        "the panel's clip cut the fixed box away: {bounds:?}"
+    );
+}

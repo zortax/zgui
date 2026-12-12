@@ -99,7 +99,12 @@ impl SurfaceElevation {
     }
 }
 
-/// Carries one surface's depth to the boxes its band stacks.
+/// Carries one surface's depth to the boxes its band stacks, and publishes its elevation to the
+/// surfaces opened inside it.
+///
+/// The elevation is published here, in a scope below the surface that read it. A surface that
+/// published in its own scope would read its own elevation back when it is rebuilt, and rise one
+/// step each time.
 ///
 /// It generates no box of its own — the band's own rules are written against what a portal puts
 /// there, and a real box between them would be a second layout to get out of the way. What it does
@@ -119,6 +124,7 @@ pub fn Elevated(
     children: ChildrenFn,
 ) -> impl IntoView {
     install_stylesheet(SHEET, OverlayStyle::CSS);
+    at.publish();
     let depth = Some(at.depth().to_string());
     view! {
         box(

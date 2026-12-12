@@ -1,0 +1,65 @@
+[package]
+name = "zgui-dylib"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The crates zgui is built from, as one shared library for fast development builds"
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+
+# L7 — runtime and tooling. Every dependency is inherited: `foo.workspace = true`.
+#
+# The `dynamic_linking` feature of `zgui` depends on this crate. It compiles the crates below `zgui`
+# into one Rust shared library, so a change to an application relinks only the application. An
+# application never names this crate.
+#
+# The list is the list of `zgui`'s own dependencies, with the same target conditions and without the
+# procedural macros, which are not linked. `cargo xtask ledger` keeps the two lists equal.
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+zgui-atlas = { path = "../zgui-atlas", version = "0.1.0" }
+zgui-bits = { path = "../zgui-bits", version = "0.1.0" }
+zgui-canvas = { path = "../zgui-canvas", version = "0.1.0" }
+zgui-custom = { path = "../zgui-custom", version = "0.1.0" }
+zgui-elements = { path = "../zgui-elements", version = "0.1.0" }
+zgui-geom = { path = "../zgui-geom", version = "0.1.0" }
+zgui-layout = { path = "../zgui-layout", version = "0.1.0" }
+zgui-platform = { path = "../zgui-platform", version = "0.1.0" }
+zgui-reactive = { path = "../zgui-reactive", version = "0.1.0" }
+zgui-render = { path = "../zgui-render", version = "0.1.0" }
+zgui-render-vector-vello = { path = "../zgui-render-vector-vello", version = "0.1.0" }
+zgui-render-wgpu = { path = "../zgui-render-wgpu", version = "0.1.0" }
+zgui-runtime = { path = "../zgui-runtime", version = "0.1.0" }
+zgui-scene = { path = "../zgui-scene", version = "0.1.0" }
+zgui-shader = { path = "../zgui-shader", version = "0.1.0" }
+zgui-text = { path = "../zgui-text", version = "0.1.0" }
+zgui-text-parley = { path = "../zgui-text-parley", version = "0.1.0" }
+zgui-tokio = { path = "../zgui-tokio", version = "0.1.0", optional = true }
+zgui-view = { path = "../zgui-view", version = "0.1.0" }
+zgui-vocab = { path = "../zgui-vocab", version = "0.1.0" }
+zgui-wgpu = { path = "../zgui-wgpu", version = "0.1.0" }
+
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+zgui-platform-wayland = { path = "../zgui-platform-wayland", version = "0.1.0" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zgui-platform-winit = { path = "../zgui-platform-winit", version = "0.1.0" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+zgui-platform-web = { path = "../zgui-platform-web", version = "0.1.0" }
+
+[features]
+# Adds the tokio backend to the library. `zgui` turns this on together with its own `tokio`
+# feature.
+tokio = ["dep:zgui-tokio"]
+
+[lints]
+workspace = true

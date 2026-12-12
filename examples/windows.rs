@@ -10,6 +10,8 @@
 //!   the application rather than to the window that made it;
 //! * `use_window()` resolves the window a component is running *in*, so the same component reports
 //!   its own size and renames its own title wherever it is mounted;
+//! * `with_parent` makes a window belong to another: the desktop keeps it above its parent, and a
+//!   tiling desktop floats it;
 //! * `on_close_request` refuses a close, which is what a document with unsaved work does while it
 //!   asks;
 //! * every window operation is a plain call with no platform branch around it: what this desktop
@@ -87,6 +89,27 @@ fn Main() -> impl IntoView {
                         }
                     }
                 ) {"Open a window"}
+                control(
+                    class = "button",
+                    tabindex = Focus::Sequential,
+                    // A window that belongs to this one, as a dialog does.
+                    on:click = {
+                        let windows = windows.clone();
+                        let this = this.clone();
+                        move |_| {
+                            let number = opened.get_untracked() + 1;
+                            opened.set(number);
+                            windows.open(
+                                WindowOptions::new(format!("Dialog {number}"))
+                                    .with_parent(&this)
+                                    .with_modal(true)
+                                    .with_size(320.0, 260.0)
+                                    .with_stylesheet(CHILD_SHEET),
+                                move || view! { Child(number = number) },
+                            );
+                        }
+                    }
+                ) {"Open a dialog"}
                 control(
                     class = "button",
                     tabindex = Focus::Sequential,

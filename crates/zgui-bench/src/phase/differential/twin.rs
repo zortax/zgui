@@ -2,8 +2,13 @@
 //!
 //! One document mounted twice, at the same size, driven through the same script event for event.
 //! One window is left alone; the other throws every held layout result away before each turn of its
-//! loop, so it can be holding nothing when it is asked. Everything about arranging that is here,
-//! because three differentials need it and each of them is about what is compared afterwards.
+//! loop, so everything it answers was computed from the root. Everything about arranging that is
+//! here, because three differentials need it and each of them is about what is compared afterwards.
+//!
+//! The settled cold window draws one more frame before it is asked. Its loop throws the results
+//! away before the turns that find nothing to draw as well, and a question asked after that reads
+//! a window whose fragments are still there but whose inline lines are gone: a nested inline
+//! element then answers nowhere.
 
 use zgui::geom::{Css, CssPx, DevicePx, Point, Size};
 use zgui::platform::SurfaceEvent;
@@ -45,6 +50,7 @@ impl Twin {
             DevicePx(HEIGHT),
         )));
         crate::verify::settle_cold(&mut cold, 256);
+        lay_out_again(&mut cold);
         let cold_centres = swatch_centres(&cold.app().windows()[0]);
         assert_eq!(&cold_centres, centres, "the two windows opened the same");
         let tabs = focus_a_field(live);
@@ -86,6 +92,7 @@ impl Twin {
         live.settle(96);
         crate::verify::run_down(&mut self.cold, true);
         crate::verify::settle_cold(&mut self.cold, 96);
+        lay_out_again(&mut self.cold);
     }
 
     /// The window each side of the comparison is asked about.
@@ -108,4 +115,12 @@ impl Twin {
         let (live_window, cold_window) = self.windows(live);
         crate::verify::geometry(live_window) == crate::verify::geometry(cold_window)
     }
+}
+
+/// Draws one frame of a settled cold window, at the same moment, so it holds what that frame laid
+/// out from the root. Then builds its hit index again from the fragments that frame wrote.
+fn lay_out_again(cold: &mut Harness<Runtime>) {
+    cold.deliver_to_first(SurfaceEvent::RedrawRequested);
+    cold.pump();
+    cold.app_mut().windows_mut()[0].forget_hit_index();
 }

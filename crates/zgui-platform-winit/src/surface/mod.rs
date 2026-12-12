@@ -5,6 +5,7 @@ mod attributes;
 mod chrome;
 mod handles;
 
+pub(crate) use crate::surface::attributes::owned_by;
 pub(crate) use crate::surface::attributes::window as window_attributes;
 
 use std::sync::Arc;

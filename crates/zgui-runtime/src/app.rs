@@ -156,6 +156,8 @@ pub struct App {
     layout_threads: Option<usize>,
     /// How every window antialiases its text.
     text_antialiasing: crate::TextAntialiasing,
+    /// How every window shows its scrollbars.
+    scrollbars: crate::Scrollbars,
     /// Whether the application opens a window when it starts.
     primary_window: bool,
 }
@@ -184,6 +186,7 @@ impl App {
             style_threads: None,
             layout_threads: None,
             text_antialiasing: crate::TextAntialiasing::default(),
+            scrollbars: crate::Scrollbars::classic(),
             primary_window: true,
         }
     }
@@ -246,6 +249,19 @@ impl App {
     pub fn with_text_antialiasing(mut self, antialiasing: crate::TextAntialiasing) -> Self {
         self.text_antialiasing = antialiasing;
         self
+    }
+
+    /// Sets how every window shows its scrollbars: in a gutter or over the content, and how thick.
+    ///
+    /// The default is [`Scrollbars::classic`](crate::Scrollbars::classic).
+    pub fn with_scrollbars(mut self, scrollbars: crate::Scrollbars) -> Self {
+        self.scrollbars = scrollbars;
+        self
+    }
+
+    /// Returns what [`App::with_scrollbars`] stated.
+    pub fn scrollbars(&self) -> crate::Scrollbars {
+        self.scrollbars
     }
 
     /// Returns the setting stated with [`App::with_text_antialiasing`].
@@ -562,6 +578,8 @@ pub struct Runtime {
     layout_pool: Option<std::sync::Arc<zgui_layout::tree::parallel::LayoutPool>>,
     /// How every window antialiases its text.
     text_antialiasing: crate::TextAntialiasing,
+    /// How every window shows its scrollbars.
+    scrollbars: crate::Scrollbars,
 }
 
 /// The cascade's worker pool, started on first use.
@@ -743,6 +761,7 @@ impl Runtime {
             style_pool,
             layout_pool,
             text_antialiasing,
+            scrollbars: app.scrollbars,
             parked: Vec::new(),
             failure: Failure::default(),
         }
@@ -867,6 +886,14 @@ impl Runtime {
                 })?;
             crate::windows::popup::set_parent(&mut self.live[index].spec.attributes, surface);
         }
+        // Resolved on every open, because a window opened again after a resume has a parent with
+        // a new surface, and a parent that has closed means no parent.
+        let parent = self.live[index]
+            .spec
+            .parent
+            .and_then(|parent| self.live_index(parent))
+            .and_then(|parent| self.live[parent].surface);
+        self.live[index].spec.attributes.parent = parent;
         let surface = cx.create_surface(&self.live[index].spec.attributes)?;
         let scale = surface.scale_factor();
         let size = first_extent(surface.size(), self.live[index].spec.attributes.size, scale);
@@ -946,6 +973,7 @@ impl Runtime {
         window.set_scroll_settings(cx.scroll_settings());
         window.set_translucent(translucent);
         window.set_text_antialiasing(self.text_antialiasing);
+        window.set_scrollbars(self.scrollbars);
         window.assume_surface_focus(starts_focused);
         // A window opened hidden is hidden before its first frame, so that frame never reaches
         // the screen. Only the first open: a window shown since then is shown again on a resume.
@@ -1328,8 +1356,44 @@ impl Drop for Runtime {
     }
 }
 
+/// The platform's calls, each run inside the poll context the reactive runtime has installed.
+///
+/// Listeners, timers, view builds and close callbacks all run under these calls. A backend that
+/// installs a context, such as an async runtime, is then entered for application code as well as
+/// for the task pool.
 impl AppHandler for Runtime {
     fn surfaces_available(&mut self, cx: &dyn PlatformCx) {
+        zgui_reactive::in_poll_context(|| self.on_surfaces_available(cx));
+    }
+
+    fn surfaces_lost(&mut self, cx: &dyn PlatformCx) {
+        zgui_reactive::in_poll_context(|| self.on_surfaces_lost(cx));
+    }
+
+    fn surface_event(&mut self, cx: &dyn PlatformCx, surface: SurfaceId, event: SurfaceEvent) {
+        zgui_reactive::in_poll_context(|| self.on_surface_event(cx, surface, event));
+    }
+
+    fn wake(&mut self, cx: &dyn PlatformCx, reason: WakeReason) {
+        zgui_reactive::in_poll_context(|| self.on_wake(cx, reason));
+    }
+
+    fn idle(&mut self, cx: &dyn PlatformCx) -> IdlePolicy {
+        zgui_reactive::in_poll_context(|| self.on_idle(cx))
+    }
+
+    fn deadline_reached(&mut self, cx: &dyn PlatformCx) {
+        zgui_reactive::in_poll_context(|| self.on_deadline_reached(cx));
+    }
+
+    fn shutting_down(&mut self, cx: &dyn PlatformCx) {
+        zgui_reactive::in_poll_context(|| self.on_shutting_down(cx));
+    }
+}
+
+impl Runtime {
+    /// The body of [`AppHandler::surfaces_available`].
+    fn on_surfaces_available(&mut self, cx: &dyn PlatformCx) {
         // Installed before anything else: a clock read from two places is two clocks, and the
         // wake edge has to exist before the first effect is created or work that becomes ready
         // between frames is queued with nothing to ask for the frame that would poll it.
@@ -1370,7 +1434,8 @@ impl AppHandler for Runtime {
         self.apply_menu(cx);
     }
 
-    fn surfaces_lost(&mut self, _cx: &dyn PlatformCx) {
+    /// The body of [`AppHandler::surfaces_lost`].
+    fn on_surfaces_lost(&mut self, _cx: &dyn PlatformCx) {
         // The surfaces are gone, not the windows: what the application asked for is kept so that
         // the next `surfaces_available` opens all of it again. A suspend is not a close, and
         // applying the exit policy here would stop an application that is only in the background.
@@ -1384,7 +1449,8 @@ impl AppHandler for Runtime {
         }
     }
 
-    fn surface_event(&mut self, cx: &dyn PlatformCx, surface: SurfaceId, event: SurfaceEvent) {
+    /// The body of [`AppHandler::surface_event`].
+    fn on_surface_event(&mut self, cx: &dyn PlatformCx, surface: SurfaceId, event: SurfaceEvent) {
         let mut fired = Vec::new();
         match event {
             SurfaceEvent::RedrawRequested => {
@@ -1482,7 +1548,8 @@ impl AppHandler for Runtime {
         }
     }
 
-    fn wake(&mut self, cx: &dyn PlatformCx, reason: WakeReason) {
+    /// The body of [`AppHandler::wake`].
+    fn on_wake(&mut self, cx: &dyn PlatformCx, reason: WakeReason) {
         match reason {
             // Something asked for a window, or for the application to stop. Nothing else here can
             // carry that out: a surface is made from a platform context, and this is one.
@@ -1590,7 +1657,8 @@ impl AppHandler for Runtime {
         }
     }
 
-    fn idle(&mut self, cx: &dyn PlatformCx) -> IdlePolicy {
+    /// The body of [`AppHandler::idle`].
+    fn on_idle(&mut self, cx: &dyn PlatformCx) -> IdlePolicy {
         let now = cx.clock().now();
         let mut policy = IdlePolicy::Block;
         self.parked.clear();
@@ -1618,7 +1686,8 @@ impl AppHandler for Runtime {
         policy
     }
 
-    fn deadline_reached(&mut self, cx: &dyn PlatformCx) {
+    /// The body of [`AppHandler::deadline_reached`].
+    fn on_deadline_reached(&mut self, cx: &dyn PlatformCx) {
         // The edge without which a parked deadline produces no frame at all. Reaching a deadline
         // draws nothing by itself: the loop wakes, this runs, and the surfaces whose deadline has
         // passed — and no others — are asked for the frame that services it.
@@ -1651,7 +1720,8 @@ impl AppHandler for Runtime {
         }
     }
 
-    fn shutting_down(&mut self, _cx: &dyn PlatformCx) {
+    /// The body of [`AppHandler::shutting_down`].
+    fn on_shutting_down(&mut self, _cx: &dyn PlatformCx) {
         // Before the windows close, so what the callbacks read is still there.
         let hooks = self.hooks.clone();
         self.scope.with(|| {

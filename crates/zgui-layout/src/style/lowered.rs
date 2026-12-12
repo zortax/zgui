@@ -77,6 +77,8 @@ pub(crate) struct LayoutStyle {
     pub(crate) keywords: Keywords,
     /// Whether `visibility: collapse` removes this box when its parent is a flex container.
     pub(crate) collapses_as_flex_item: bool,
+    /// What the style says about the box's scrollbars.
+    pub(crate) bar: crate::style::bar::BarStyle,
 }
 
 impl LayoutStyle {
@@ -112,6 +114,7 @@ impl LayoutStyle {
             aspect_explicit,
             aspect_auto,
             keywords,
+            bar: crate::style::bar::BarStyle::of(style, device),
             collapses_as_flex_item: style.get_inherited_box().visibility
                 == VisibilityValue::Collapse
                 && box_.display.outside() != zgui_css::values::size::DisplayOutside::None,

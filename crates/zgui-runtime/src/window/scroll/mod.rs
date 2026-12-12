@@ -11,17 +11,19 @@
 //!
 //! How far a device's scroll actually asked to go is a separate question with three owners, and it
 //! is answered in [`asked`](self) rather than here. What a held offset owes when the window is
-//! resized or moved to another output — the one thing that changes a scroll position without
-//! anything having scrolled — is answered in [`extent`](self).
+//! resized or moved to another output is answered in [`extent`](self). How an offset follows content
+//! that changes size above the scrollport is answered in [`anchor`](self).
 //!
 //! `A11Y` rides along on the same container, and only on it. A scrolled list moves five thousand
 //! nodes on the screen and changes exactly one thing the accessibility tree cares about — the
 //! container's own scroll position — because every descendant's bounds are published relative to it.
 
+mod anchor;
 mod asked;
 mod bar;
 mod extent;
 mod frozen;
+pub(crate) mod overlay;
 pub(crate) mod shift;
 
 use zgui_dom::NodeKey;
@@ -214,7 +216,94 @@ impl Window {
         let Some(key) = zgui_view_dom::id::to_document(node) else {
             return;
         };
+        if target == zgui_view::ScrollTarget::Anchor {
+            // Read now, against the layout the last frame left: the next pass is what moves it.
+            if let Some((_, at)) = self.place_in_content(key) {
+                self.owed_anchors.push((key, at));
+            }
+            return;
+        }
         self.owed_scrolls.push((key, target, behavior));
+    }
+
+    /// The scroll container of `node`, and where `node`'s border box starts in that container's
+    /// unscrolled content space, by the layout the window holds.
+    fn place_in_content(
+        &self,
+        node: NodeKey,
+    ) -> Option<(NodeKey, Point<zgui_geom::DevicePx, zgui_geom::Device>)> {
+        let container = {
+            let document = self.document.borrow();
+            let layout = self.layout.borrow();
+            zgui_input::dispatch::defaults::scroll_chain(document.store(), &layout, node)
+                .into_iter()
+                .find(|found| *found != node)?
+        };
+        let layout = self.layout.borrow();
+        let target_box = *layout.boxes_of(node).first()?;
+        let container_box = *layout.boxes_of(container).first()?;
+        let (rect, _) =
+            zgui_layout::scroll_region::into_view::target_in(&layout, container_box, target_box)?;
+        Some((container, rect.origin))
+    }
+
+    /// Moves each anchor's container by however far the layout pass that has just run moved the
+    /// anchor in its content.
+    ///
+    /// A container an anchor moved drops the scrolls this pass carried out on it from the ones a
+    /// relayout carries out again: they measured content the anchor has since accounted for, and
+    /// a destination taken again would undo the anchor.
+    ///
+    /// A container keeps one anchor per pass, the one asked for last: each anchor alone accounts
+    /// for everything the layout moved, so two would move the container twice.
+    fn keep_owed_anchors(&mut self) {
+        let mut kept: Vec<NodeKey> = Vec::new();
+        for (node, was) in core::mem::take(&mut self.owed_anchors).into_iter().rev() {
+            let Some((container, now)) = self.place_in_content(node) else {
+                continue;
+            };
+            if kept.contains(&container) {
+                continue;
+            }
+            kept.push(container);
+            self.carried_anchors.push((node, now));
+            if self.is_frozen(container) {
+                continue;
+            }
+            let by = zgui_geom::Size::new(
+                zgui_geom::DevicePx(now.x.0 - was.x.0),
+                zgui_geom::DevicePx(now.y.0 - was.y.0),
+            );
+            let moved = {
+                let layout = self.layout.borrow();
+                self.scroll.borrow_mut().shift(&layout, container, by)
+            };
+            if moved {
+                {
+                    let mut document = self.document.borrow_mut();
+                    zgui_scroll::mark::scrolled(&mut document, &[container]);
+                }
+                let carried = core::mem::take(&mut self.carried_scrolls);
+                self.carried_scrolls = carried
+                    .into_iter()
+                    .filter(|(node, target, _)| {
+                        self.scrolled_container(*node, *target) != Some(container)
+                    })
+                    .collect();
+            }
+        }
+    }
+
+    /// The container a scroll request moves.
+    fn scrolled_container(
+        &self,
+        node: NodeKey,
+        target: zgui_view::ScrollTarget,
+    ) -> Option<NodeKey> {
+        match target {
+            zgui_view::ScrollTarget::Offset(_) | zgui_view::ScrollTarget::By(_) => Some(node),
+            _ => self.place_in_content(node).map(|(container, _)| container),
+        }
     }
 
     /// Carries out a scroll at once, against the layout the window holds.
@@ -243,6 +332,11 @@ impl Window {
     /// first layout pass. A scroll into view measured against that first pass can then leave its
     /// node outside the capped scrollport.
     pub(crate) fn owe_carried_scrolls_again(&mut self) {
+        if !self.carried_anchors.is_empty() {
+            let mut again = core::mem::take(&mut self.carried_anchors);
+            again.extend(core::mem::take(&mut self.owed_anchors));
+            self.owed_anchors = again;
+        }
         if self.carried_scrolls.is_empty() {
             return;
         }
@@ -254,11 +348,12 @@ impl Window {
     /// Forgets the scrolls carried out this frame, once no relayout of this frame can follow.
     pub(crate) fn forget_carried_scrolls(&mut self) {
         self.carried_scrolls.clear();
+        self.carried_anchors.clear();
     }
 
     /// Whether a scroll a view asked for still waits for a layout pass.
     pub(crate) fn owes_scrolls(&self) -> bool {
-        !self.owed_scrolls.is_empty()
+        !self.owed_scrolls.is_empty() || !self.owed_anchors.is_empty()
     }
 
     /// Carries out every queued scroll against the layout pass that has just run.
@@ -268,6 +363,15 @@ impl Window {
     /// this frame and asks for no other; a smooth one asks for the frames its motion takes.
     pub(crate) fn carry_out_owed_scrolls(&mut self) {
         self.carried_scrolls.clear();
+        self.carried_anchors.clear();
+        self.carry_out_owed_destinations();
+        // After the requests that name a place, which measure this layout as it is: an anchor
+        // then undoes what this layout moved above it.
+        self.keep_owed_anchors();
+    }
+
+    /// Carries out every queued scroll that names a place or a distance.
+    fn carry_out_owed_destinations(&mut self) {
         if self.owed_scrolls.is_empty() {
             return;
         }
@@ -443,6 +547,7 @@ impl Window {
             spatial: &self.scene.spatial,
             scale: Scale::new(self.scale),
             filter: &filter,
+            overlay_shown: &|_| false,
         };
         let point = zgui_geom::Point::new(
             zgui_geom::DevicePx(at.x.0 * self.scale),
@@ -579,6 +684,12 @@ impl Window {
         // at paint time, which is well after this, and this is the only place the frame's own
         // movements are enumerated.
         self.scrolled_this_frame.extend_from_slice(&moved);
+        if self.scrollbars.is_overlay() {
+            let now = self.clock.now();
+            for scrolled in &moved {
+                self.overlay.scrolled(scrolled.container, now);
+            }
+        }
         let scale = Scale::new(self.scale);
         for scrolled in moved {
             let (node, payload) = {
@@ -663,6 +774,8 @@ impl Window {
                     ),
                 ));
             }
+            // An anchor names no destination of its own; it is kept by the layout pass.
+            zgui_view::ScrollTarget::Anchor => return None,
             zgui_view::ScrollTarget::IntoView => Align::Nearest,
             zgui_view::ScrollTarget::IntoViewStart => Align::Start,
             zgui_view::ScrollTarget::IntoViewEnd => Align::End,

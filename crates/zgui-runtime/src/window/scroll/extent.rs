@@ -10,7 +10,8 @@
 //! [`zgui_scroll::scroller::extent`](zgui_scroll::scroller): a container that has become scrolled
 //! past its end is clamped back to it, a container that is still inside its content is left exactly
 //! where it is, and a change of ratio moves every offset by the change so that the same place in the
-//! document keeps the same position on the screen.
+//! document keeps the same position on the screen. Content that changes size above the scrollport
+//! moves the offset with it, which is scroll anchoring and is answered in [`anchor`](super).
 //!
 //! # Why they are marked and no frame is asked for
 //!

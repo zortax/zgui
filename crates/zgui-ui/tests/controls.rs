@@ -645,6 +645,36 @@ fn a_field_carries_its_placeholder_where_one_rule_can_draw_every_instance() {
 }
 
 #[test]
+fn a_field_follows_a_placeholder_that_changes() {
+    // A room whose name arrives after the composer is built: the placeholder written at mount is
+    // the one the field would show for ever.
+    let harness = Harness::open();
+    let hint = RwSignal::new_local(Some("Message".to_owned()));
+    harness.mount(move || view! { Textarea(placeholder = hint, label = "Message") });
+    let field = harness.only_child();
+    let shown = || {
+        harness.window.dom.tree().custom_property(
+            field,
+            zgui::view::CustomPropertyName::new("zui-field-placeholder"),
+        )
+    };
+    assert_eq!(shown(), Some("\"Message\"".to_owned()));
+
+    hint.set(Some("Message #general".to_owned()));
+    harness.window.frame();
+    assert_eq!(shown(), Some("\"Message #general\"".to_owned()));
+    assert_eq!(
+        harness.semantics(field).placeholder.as_deref(),
+        Some("Message #general"),
+        "and a reader is told the new one"
+    );
+
+    hint.set(None);
+    harness.window.frame();
+    assert_eq!(shown(), None, "a field with no placeholder carries none");
+}
+
+#[test]
 fn a_field_leaves_tab_and_escape_for_whatever_is_around_it() {
     // A field that claimed tab is a field nobody can leave without a mouse, and the failure is
     // invisible in every test that only asserts what typing does.

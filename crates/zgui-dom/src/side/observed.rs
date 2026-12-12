@@ -1,7 +1,7 @@
 //! Which of a node's measurements something is watching, and what it was last told.
 //!
-//! A view can ask to be told when an element's border box, content size, scroll offset or
-//! scrollport changes. Answering that means two things per frame: deciding, for every node whose
+//! A view can ask to be told when an element's border box, content size, scroll offset,
+//! scroll extent or scrollport changes. Answering that means two things per frame: deciding, for every node whose
 //! fragment moved, whether anything is watching it — which has to be free, because it is asked of
 //! every node — and deciding whether what is watching it would learn anything new.
 //!
@@ -31,6 +31,8 @@ bitflags::bitflags! {
         const SCROLLPORT    = 1 << 3;
         /// The size of the border box, in device pixels.
         const BORDER_SIZE   = 1 << 4;
+        /// The content extent of this node's scrollable area.
+        const SCROLL_EXTENT = 1 << 5;
     }
 }
 

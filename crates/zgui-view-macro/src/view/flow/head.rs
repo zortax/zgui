@@ -1,9 +1,10 @@
 //! The closure a reactive head is required to be.
 //!
 //! A collection or a condition that is read once is a snapshot, and a view built from a snapshot
-//! never changes again. Requiring the closure syntactically — before a single token of the
-//! expression is consumed — moves that mistake from a trait bound inside generated code onto the
-//! word the author wrote, and leaves the non-reactive spelling with no way to be written at all.
+//! never changes again. A head that begins as a closure is one by its tokens. A head written as a
+//! name, a field or a call may hold a closure, so it is passed through `flow::reactive`, which
+//! accepts a closure and refuses a value by its type. Every other head is refused here, before a
+//! single token of the expression is consumed, with the rewrite that fixes it.
 
 use quote::ToTokens;
 use syn::parse::ParseStream;
@@ -20,14 +21,27 @@ pub(crate) enum Head {
     Condition,
 }
 
-/// Parses one head, which is a closure or nothing.
+/// Parses one head, which is a closure, an expression that may hold one, or nothing.
 pub(crate) fn parse(input: ParseStream<'_>, head: Head) -> syn::Result<Value> {
-    if !closure(input) {
+    let span = input.span();
+    if closure(input) {
+        let expr = Expr::parse_without_eager_brace(input)?;
+        return Ok(Value { expr, span });
+    }
+    let fork = input.fork();
+    if !Expr::parse_without_eager_brace(&fork).is_ok_and(|expr| may_hold_a_closure(&expr)) {
         return Err(refuse(input, head));
     }
-    let span = input.span();
-    let expr = Expr::parse_without_eager_brace(input)?;
+    let held = Expr::parse_without_eager_brace(input)?;
+    let expr = syn::parse_quote_spanned!(span=> ::zgui::expansion::view::flow::reactive(#held));
     Ok(Value { expr, span })
+}
+
+/// Whether an expression names something that may be a closure: a path, a field or a call.
+///
+/// A method call is left out. `rows.get()` is the usual way to read a collection once.
+fn may_hold_a_closure(expr: &Expr) -> bool {
+    matches!(expr, Expr::Path(_) | Expr::Field(_) | Expr::Call(_))
 }
 
 /// Whether the tokens about to be read begin a closure.
@@ -76,16 +90,7 @@ fn notes(head: Head, written: Option<&Expr>) -> Vec<String> {
                     .to_owned(),
             );
         }
-        (Head::Condition, written) => {
-            if let Some(path @ Expr::Path(_)) = written {
-                let name = source(path);
-                notes.push(format!(
-                    "note: `{name}` may already be a closure; if it is, write \
-                     `Show(when = {name}) {{ … }}`"
-                ));
-            }
-            notes.push(SCOPE.to_owned());
-        }
+        (Head::Condition, _) => notes.push(SCOPE.to_owned()),
         _ => {}
     }
     notes

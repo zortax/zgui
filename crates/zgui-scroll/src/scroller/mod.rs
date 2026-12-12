@@ -12,7 +12,9 @@
 //! changes the content, and a surface that changes its device pixel ratio changes the unit both are
 //! measured in. What a held offset owes at each of those moments is [`extent`](self), and the rule
 //! it states — clamp when the end moved past you, never move a reader who is still inside the
-//! document — is the one an application author has to be able to reason about.
+//! document — is the one an application author has to be able to reason about. Scroll anchoring is
+//! the one exception: when content above the scrollport changes size, the offset moves with the
+//! content so the reader keeps seeing the same content.
 
 mod apply;
 pub mod extent;
@@ -75,6 +77,11 @@ impl Scroller {
     /// holding it, and everything else reports where the container is actually scrolled to.
     pub fn composed(&self) -> &ScrollOffsets {
         &self.composed
+    }
+
+    /// Where every container is scrolled to, as everything but the fragment pass sees it.
+    pub fn offsets(&self) -> &ScrollOffsets {
+        &self.offsets
     }
 
     /// Where one container is scrolled to, as everything but the fragment pass sees it.

@@ -20,6 +20,8 @@ pub(crate) struct Entry {
     mounted: bool,
     /// Whether the surface has been asked to close and is playing its exit.
     leaving: bool,
+    /// Whether the surface answers nothing and only shields the layers below it.
+    passive: bool,
 }
 
 impl Entry {
@@ -31,7 +33,24 @@ impl Entry {
             surface,
             mounted: false,
             leaving: false,
+            passive: false,
         }
+    }
+
+    /// The same layer, answering nothing and only shielding the layers below it.
+    pub(crate) fn passive(mut self) -> Self {
+        self.passive = true;
+        self
+    }
+
+    /// Whether it answers nothing and only shields the layers below it.
+    pub(crate) fn is_passive(&self) -> bool {
+        self.passive
+    }
+
+    /// The layer's own element.
+    pub(crate) fn surface(&self) -> NodeRef {
+        self.surface
     }
 
     /// What it is called.

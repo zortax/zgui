@@ -33,6 +33,12 @@ impl ShapedHeld {
     };
 }
 
+/// A window's text engine, shared between the frame loop and the window's host.
+///
+/// The frame borrows it mutably while it lays out and paints; the host borrows it to answer where
+/// text was laid out. The two never overlap, because a view asks between frames.
+pub type SharedText = std::rc::Rc<std::cell::RefCell<Box<dyn TextEngine>>>;
+
 /// A text engine, as the frame loop needs it.
 ///
 /// Three seams in one, because a frame needs all three of the same engine and holding three

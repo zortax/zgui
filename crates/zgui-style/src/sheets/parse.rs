@@ -47,8 +47,10 @@ impl ParseContext<'_> {
         origin: Origin,
         media: ServoArc<Locked<MediaList>>,
     ) -> Stylesheet {
+        // The engine drops the renamed properties; their custom properties survive the parse.
+        let css = zgui_css::values::renamed::rename_declarations(css);
         Stylesheet::from_str(
-            css,
+            &css,
             self.url.clone(),
             origin,
             media,

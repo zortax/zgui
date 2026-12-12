@@ -10,6 +10,9 @@
 //! with a caret. A drag after the press extends the selection by the same unit. Only primary
 //! presses select.
 //!
+//! Text outside editable elements that `user-select` opts in is selected the same way, without a
+//! caret. The `plain_text` module of the window does this.
+//!
 //! The offset a press lands on is asked of the layout the frame produced, never of the string: the
 //! bytes of a line are drawn in the order shaping decided, which on a line holding two directions
 //! is not the order they are written in.
@@ -106,18 +109,20 @@ impl Window {
             self.text_clicks.forget();
             return false;
         }
-        let Some(node) = self.selectable_text_at(target) else {
+        // A primary press ends a selection in plain text, and may start the next one.
+        self.plain_selection = None;
+        let node = match self.selectable_text_at(target) {
+            // `user-select: none` on the field, or on anything above it that the field has not
+            // overridden, means a press here is a press and not the start of a drag.
+            Some(node) if !self.selectable_at(node) => None,
+            Some(node) => Some(node),
+            None => self.plain_text_at(target),
+        };
+        let Some(node) = node else {
             self.selecting = None;
             self.text_clicks.forget();
             return false;
         };
-        // `user-select: none` on the field, or on anything above it that the field has not
-        // overridden, means a press here is a press and not the start of a drag.
-        if !self.selectable_at(node) {
-            self.selecting = None;
-            self.text_clicks.forget();
-            return false;
-        }
         let Some((offset, affinity)) = self.offset_at(node, self.device_point(pointer)) else {
             return false;
         };
@@ -176,7 +181,15 @@ impl Window {
         });
         let port = self.drag_port(drag.node);
         let point = port.map_or(at, |port| clamp_into(at, port));
-        self.extend_drag(drag, point)
+        let extended = self.extend_drag(drag, point);
+        // A drag that selected plain text is not a click on whatever it started on.
+        if self
+            .plain_selection
+            .is_some_and(|selection| !selection.range().is_empty())
+        {
+            self.router.forget_press(pointer.id);
+        }
+        extended
     }
 
     /// Extends a drag's selection to the offset at one point on the surface.
@@ -219,6 +232,13 @@ impl Window {
         affinity: zgui_edit::Affinity,
         unit: Unit,
     ) -> Option<core::ops::Range<usize>> {
+        if !self.holds_editable_text(node) {
+            return match unit {
+                Unit::Caret => Some(offset..offset),
+                Unit::Word => self.plain_unit(node, offset, affinity, true),
+                Unit::Paragraph => self.plain_unit(node, offset, affinity, false),
+            };
+        }
         match unit {
             Unit::Caret => Some(offset..offset),
             Unit::Word => self.editors.word_at(node, offset, affinity),
@@ -227,6 +247,8 @@ impl Window {
     }
 
     /// Writes one selection into the model and into the record, and restarts the blink.
+    ///
+    /// In plain text, the selection becomes the window's plain-text selection instead.
     ///
     /// Both, always. The model is what the next keystroke replaces text at; the record is what a
     /// view reads and what the accessibility tree reports. A caret written into one of them only is
@@ -242,6 +264,9 @@ impl Window {
         focus: usize,
         affinity: zgui_edit::Affinity,
     ) -> bool {
+        if !self.holds_editable_text(node) {
+            return self.select_plain(node, anchor, focus, affinity);
+        }
         let edited = {
             let document = self.document.borrow();
             self.editors.place(&document, node, anchor, focus, affinity)
@@ -259,6 +284,11 @@ impl Window {
         self.carets.restart(self.clock.now());
         self.report_caret();
         edited.handled
+    }
+
+    /// Whether `node` is an element with an editing model, as opposed to a paragraph of plain text.
+    fn holds_editable_text(&self, node: NodeKey) -> bool {
+        crate::editing::Editors::is_selectable(&self.document.borrow(), node)
     }
 
     /// The nearest element with selectable text at or above a node, if there is one.

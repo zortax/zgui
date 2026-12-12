@@ -15,6 +15,11 @@ use crate::id::NodeId;
 /// The conversion inside is infallible *because* the registration kind and the dispatch kind are
 /// the same by construction: the returned closure is only ever called for `E::KIND`.
 ///
+/// The handler runs in a non-reactive zone
+/// ([`enter_non_reactive_zone`](zgui_reactive::enter_non_reactive_zone)), so a signal it reads is a
+/// snapshot and reports no diagnostic. A handler runs when its event fires, and a value it reads
+/// is never a dependency. Every dispatcher calls the erased handler, so each one gets this.
+///
 /// # Which scope the handler runs in
 ///
 /// The one it was written in. An event arrives from the platform, not from the reactive graph, so
@@ -69,6 +74,7 @@ pub fn erase<E: EventType>(
             cx.kind.name()
         );
         let mut typed = cx.retype::<E>();
+        let _zone = zgui_reactive::enter_non_reactive_zone();
         match &scope {
             Some(scope) => scope.with(|| handler(&mut typed)),
             None => handler(&mut typed),

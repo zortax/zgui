@@ -89,10 +89,9 @@ pub fn AnchoredSurface(
     children: ChildrenFn,
 ) -> impl IntoView {
     install_stylesheet(SHEET, OverlayStyle::CSS);
-    // Read before it is published, because what this surface is raised to is decided by whatever
-    // it was opened from, and what it publishes is where it ended up.
+    // What this surface is raised to is decided by whatever it was opened from. `Elevated`
+    // publishes where it ended up to the content.
     let at = SurfaceElevation::raise(layer);
-    at.publish();
     let open = state.open_signal();
     let dismiss = UnsyncCallback::new(move |_reason: DismissReason| state.close());
     // Held rather than moved: the surface is rebuilt every time it re-opens, and a bundle a
@@ -124,7 +123,7 @@ pub fn AnchoredSurface(
                             offset = offset,
                             class = "zui-overlay-positioner"
                         ) {
-                            Confined(trap = trap) {
+                            Confined(trap = trap, open = open) {
                                 OverlaySurface(
                                     state = state,
                                     role = role,
@@ -152,12 +151,16 @@ pub fn AnchoredSurface(
 pub fn Confined(
     /// How focus behaves, when it is confined at all.
     trap: Option<FocusTrapOptions>,
+    /// Whether the surface is open. The trap holds only while it is, so a surface playing its
+    /// exit already gives focus back.
+    #[prop(into, default = Signal::stored_local(true))]
+    open: Signal<bool, LocalStorage>,
     /// What is inside.
     children: ChildrenFn,
 ) -> impl IntoView {
     match trap {
         Some(options) => AnyView::new(view! {
-            FocusScope(options = options, class = "zui-overlay-scope") {{children.view()}}
+            FocusScope(trapped = open, options = options, class = "zui-overlay-scope") {{children.view()}}
         }),
         None => children.view(),
     }

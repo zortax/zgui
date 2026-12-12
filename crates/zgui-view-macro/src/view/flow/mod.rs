@@ -4,11 +4,11 @@
 //! sugar: it parses straight into the component call it stands for, so one lowering serves both
 //! spellings and the two cannot drift apart.
 //!
-//! What makes the keywords safe is a rule about tokens rather than about types. The collection of
-//! a `for` and the condition of an `if` are read again every time what they depend on changes, so
-//! each is required to *be* a closure — `move`, `|` or `||` is the first token or the head is a
-//! parse error. The head is then copied into the call verbatim, so a closure that was written
-//! without `move` stays written without one.
+//! The collection of a `for` and the condition of an `if` are read again every time what they
+//! depend on changes, so each is required to *be* a closure. A head that begins with `move`, `|` or
+//! `||` is copied into the call verbatim, so a closure that was written without `move` stays
+//! written without one. A name, a field or a call is checked by its type instead, and every other
+//! head is a parse error.
 
 mod body;
 mod branch;

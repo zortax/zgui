@@ -51,6 +51,11 @@ pub(crate) struct Bars {
 }
 
 impl Bars {
+    /// A container whose bar some pointer is holding, if one is.
+    pub(crate) fn any(&self) -> Option<NodeKey> {
+        self.held.first().map(|held| held.container)
+    }
+
     /// What one pointer is holding, if it is holding anything.
     pub(crate) fn of(&self, pointer: PointerId) -> Option<Held> {
         self.held

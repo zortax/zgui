@@ -126,9 +126,26 @@
 //! needs a different platform, a different graphics device or faces of its own replaces exactly
 //! that one decision — see [`App::run_on`], [`App::with_renderer`] and [`App::with_fonts`] — and
 //! nothing above it changes.
+//!
+//! # Faster development builds
+//!
+//! The `dynamic_linking` feature links the framework as one Rust shared library. A change to an
+//! application then relinks only the application:
+//!
+//! ```console
+//! cargo run --features zgui/dynamic_linking
+//! ```
+//!
+//! Use it for development only. A program linked this way needs the library and the Rust standard
+//! library on the loader path when it starts, and `cargo run` and `cargo test` set that path.
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
+
+// Links the crates below this one through the shared library of the `dynamic_linking` feature.
+// Without a reference in the source, rustc does not link the library at all.
+#[cfg(all(feature = "dynamic_linking", not(target_arch = "wasm32")))]
+extern crate zgui_dylib;
 
 pub mod app;
 pub mod error;
@@ -140,6 +157,7 @@ pub use crate::error::Error;
 pub use zgui_render_wgpu::GroupPrecision;
 /// How a window antialiases its text, see [`App::with_text_antialiasing`].
 pub use zgui_runtime::TextAntialiasing;
+pub use zgui_runtime::{ScrollbarMode, Scrollbars};
 
 /// A view written as nested calls, a component written as a function, and the styling macros.
 pub use zgui_view_macro::{component, css, slot, style, variants, view};

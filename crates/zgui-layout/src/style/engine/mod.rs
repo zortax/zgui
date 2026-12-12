@@ -70,7 +70,8 @@ pub(crate) fn template(
             bottom: length::inset(&position.bottom, scale, calc),
         }
     };
-    Style {
+    let bar = crate::style::bar::BarStyle::of(style, device);
+    let mut lowered = Style {
         display: Display::Block,
         box_sizing: match position.box_sizing {
             BoxSizingValue::ContentBox => BoxSizing::ContentBox,
@@ -113,7 +114,7 @@ pub(crate) fn template(
         },
         item_is_table: false,
         item_is_replaced: false,
-        scrollbar_width: device.scrollbar_width,
+        scrollbar_width: bar.gutter_width(),
         aspect_ratio: None,
         size: Size {
             width: length::size(&position.width, scale, calc),
@@ -186,6 +187,34 @@ pub(crate) fn template(
             idents,
         ),
         grid: grid::container(position, scale, idents),
+    };
+    stable_gutter(&mut lowered, &bar);
+    lowered
+}
+
+/// Reserves the gutter `scrollbar-gutter: stable` asks for, whether or not the content overflows.
+///
+/// A classic scroll container only: an overlay bar takes no space, so there is no gutter to keep.
+/// The gutter is the vertical bar's. `both-edges` also reserves the same width on the other side,
+/// as padding, when that padding is a plain length.
+fn stable_gutter(lowered: &mut Style, bar: &crate::style::bar::BarStyle) {
+    use zgui_css::values::scrollbar::ScrollbarGutter;
+    if bar.overlay || bar.gutter == ScrollbarGutter::Auto || lowered.overflow.y == Overflow::Visible
+    {
+        return;
+    }
+    if lowered.overflow.y == Overflow::Clip {
+        return;
+    }
+    lowered.overflow.y = Overflow::Scroll;
+    if bar.gutter == ScrollbarGutter::BothEdges {
+        let side = match lowered.direction {
+            Direction::Ltr => &mut lowered.padding.left,
+            Direction::Rtl => &mut lowered.padding.right,
+        };
+        if side.is_length() {
+            *side = cephal::style::LengthPercentage::length(side.value() + lowered.scrollbar_width);
+        }
     }
 }
 
@@ -338,6 +367,7 @@ mod tests {
         let device = DeviceStyle {
             scale: 2.0,
             scrollbar_width: 12.0,
+            ..DeviceStyle::default()
         };
         let lowered = lower_with(device, |draft| {
             draft.position_group().width = SizeValue::LengthPercentage(NonNegative(px(10.0)));

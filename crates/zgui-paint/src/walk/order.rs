@@ -148,7 +148,10 @@ pub(crate) fn fragment_tracked(
         Some((_, owned)) if owned.forces_box() => style.visible,
         _ => !style.paints_nothing(),
     };
-    if draws && !emission.nested_inline {
+    // A scrollbar piece draws the bar and nothing of its box: the box's own fragment draws the
+    // background under it, and drawing it again at the thumb would cover the track.
+    let bar = matches!(fragment.kind, FragmentKind::Scrollbar { .. });
+    if draws && !emission.nested_inline && !bar {
         pushed += box_::outer_shadows(scene, &style, emission.box_placement);
         pushed += box_::background_and_border(
             scene,

@@ -35,6 +35,10 @@ style! { pub DataTableStyle =>
         border-radius: var(--zui-radius-md);
         max-height: var(--zui-data-table-height, none);
     }"
+    // A virtualised body places its rows by index, so scroll anchoring would only see the rows in
+    // the overscan: a few rows inserted above would keep the view in place and many would not. With
+    // it off, the table keeps its scroll position every time.
+    ":scope .zui-data-table__grid[data-virtualized=\"true\"] { overflow-anchor: none; }"
     // A virtualised body decides its window from `row_size`, so every body cell is that tall.
     ":scope .zui-data-table__grid[data-virtualized=\"true\"] .zui-table__body .zui-table__cell {
         height: var(--zui-data-table-row);

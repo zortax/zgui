@@ -21,9 +21,9 @@ pub struct NonReactiveZone {
 /// * timer and animation callbacks, for the same reason;
 /// * assertions and diagnostics that inspect state without wanting to depend on it.
 ///
-/// The frame loop enters a zone around every handler body it dispatches, so ordinary
-/// application code inherits this without asking. The guard restores the previous state when it
-/// is dropped, so zones nest.
+/// The framework enters a zone around each event listener body, timer, frame callback and close
+/// request it runs, so ordinary application code gets this without asking. The guard restores the
+/// previous state when it is dropped, so zones nest.
 ///
 /// ```
 /// use zgui_reactive::prelude::*;

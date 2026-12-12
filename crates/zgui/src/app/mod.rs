@@ -585,6 +585,14 @@ impl App {
         self
     }
 
+    /// Sets how every window shows its scrollbars: in a gutter or over the content, and how thick.
+    ///
+    /// The default is [`Scrollbars::classic`](crate::Scrollbars::classic).
+    pub fn with_scrollbars(mut self, scrollbars: crate::Scrollbars) -> Self {
+        self.inner = self.inner.with_scrollbars(scrollbars);
+        self
+    }
+
     /// The faces this application draws with, for registering one of its own.
     ///
     /// Asking settles the question [`App::with_fonts`] would otherwise answer: an application that

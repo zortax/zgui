@@ -115,6 +115,9 @@ impl Window {
             // Each event and the events it causes carry the moment the platform stamped it. Events
             // without a stamp carry the frame's moment.
             let stamp = queued.event.timestamp().unwrap_or(timestamp);
+            // An element can leave the document after the last frame checked focus, and a key
+            // routed to it would reach nothing.
+            self.drop_focus_that_went(stamp);
             self.dispatch_one(&queued.event, &queued.samples, stamp);
             if position < last {
                 owed |= self.settle_between_events(stamp);
@@ -198,10 +201,17 @@ impl Window {
         // routing block because the queue it goes on is on the window and the block holds the
         // window's document borrowed.
         let mut crossed: Option<(zgui_input::Moved, zgui_vocab::PointerEvent)> = None;
+        // The overlay bar the pointer is over, read for a move while the bars are overlay ones.
+        let mut over_bar: Option<Option<zgui_dom::NodeKey>> = None;
+        let now = self.clock.now();
+        let overlay = self.scrollbars.is_overlay();
+        let delay = self.scrollbars.hide_delay();
         let (target, steps, default) = {
             let document = self.document.borrow();
             let layout = self.layout.borrow();
             let filter = self.engine.filter();
+            let bars = &self.overlay;
+            let shown = |key| overlay && bars.is_shown(key, now, delay);
             let world = zgui_input::World {
                 document: &document,
                 layout: &layout,
@@ -210,9 +220,26 @@ impl Window {
                 spatial: &self.scene.spatial,
                 scale: zgui_geom::Scale::new(self.scale),
                 filter: &filter,
+                overlay_shown: &shown,
             };
             match event {
                 SurfaceEvent::Pointer { action, event, .. } => {
+                    if overlay
+                        && matches!(
+                            action,
+                            zgui_vocab::PointerAction::Moved | zgui_vocab::PointerAction::Left
+                        )
+                    {
+                        let point = zgui_input::normalize::pointer::device_position(
+                            event,
+                            zgui_geom::Scale::new(self.scale),
+                        );
+                        over_bar = Some(
+                            (*action == zgui_vocab::PointerAction::Moved)
+                                .then(|| world.overlay_bar_at(point))
+                                .flatten(),
+                        );
+                    }
                     let routed = self
                         .router
                         .pointer(&world, *action, event, modifiers, timestamp);
@@ -256,6 +283,17 @@ impl Window {
             }
         };
 
+        if overlay {
+            let mut changed = false;
+            if let Some(over) = over_bar {
+                changed |= self.overlay.hover(over, now);
+            }
+            self.overlay.hold(self.router.held_bar(), now);
+            if changed {
+                self.request_frame();
+            }
+        }
+
         // Before the event that caused them, because that is the order a handler needs and the
         // order the browser event model uses: a control is told the pointer arrived on it before it
         // is told the pointer moved within it. Both are dispatched from here rather than from
@@ -292,6 +330,8 @@ impl Window {
         // typed a space and clicked itself is neither. A key the editing model refused still falls
         // through, which is what leaves tab moving the focus out of a field.
         let typed = dispatched.default_allowed && self.edit_focused(event, timestamp);
+        // The copy chord copies a selection in plain text when no editable element took it.
+        let typed = typed || (dispatched.default_allowed && self.copy_plain_on(event));
         // A key that arrives during a composition belongs to the composition even though the input
         // method did not consume it — the window system forwards every one of them. Left to take a
         // framework default it moves the focus or activates a control out from under provisional
@@ -374,6 +414,22 @@ impl Window {
         // surface identical to the one just presented. A handler whose work genuinely outlives the
         // frame — a task that finishes later, an effect scheduled from a callback — asks for
         // itself, from where it finishes.
+    }
+
+    /// Copies the selection in plain text if `event` presses the copy chord, and reports whether
+    /// it did.
+    fn copy_plain_on(&mut self, event: &SurfaceEvent) -> bool {
+        let SurfaceEvent::Key {
+            state: zgui_vocab::KeyState::Pressed,
+            event: key,
+            modifiers,
+            ..
+        } = event
+        else {
+            return false;
+        };
+        zgui_edit::editor::keys::command(key, *modifiers) == Some(zgui_edit::Command::Copy)
+            && self.copy_plain()
     }
 
     /// Records the menu action a key press is the shortcut of.
@@ -535,7 +591,8 @@ impl Window {
         };
         let stepped = {
             let layout = self.layout.borrow();
-            crate::caret::Located::of(&layout, &self.text, node).and_then(|located| {
+            let text = self.text.borrow();
+            crate::caret::Located::of(&layout, &*text, node).and_then(|located| {
                 located.line_step(
                     self.editors.to_shown(node, selection.focus),
                     selection.affinity,
@@ -592,6 +649,22 @@ impl Window {
     /// visible, and is not wrong about which surface or which element is being typed into.
     fn caret_area(&self, node: zgui_dom::NodeKey) -> Option<zgui_platform::TextInput> {
         // A secure field asks the input method for a password purpose: no prediction, no learning.
+        if let Some(entry) = self.host.text_entry(node) {
+            let area = match entry {
+                Some(caret) => caret,
+                None => {
+                    let layout = self.layout.borrow();
+                    let first = *layout.boxes_of(node).first()?;
+                    layout.layout_of(first)?.border_box()
+                }
+            };
+            return Some(zgui_input::ime::caret_area(
+                area.origin,
+                area.size.height,
+                zgui_geom::Scale::new(self.scale),
+                zgui_platform::TextInputPurpose::Normal,
+            ));
+        }
         let purpose = if self.editors.is_secure(node) {
             zgui_platform::TextInputPurpose::Password
         } else {
@@ -640,6 +713,7 @@ impl Window {
         let editable = focused.filter(|node| {
             let document = self.document.borrow();
             crate::editing::Editors::is_editable(&document, *node)
+                || self.host.text_entry(*node).is_some()
         });
         let area = editable.and_then(|node| self.caret_area(node));
         if let Some(told) = self.ime.focused(editable, area) {
@@ -859,13 +933,10 @@ impl Window {
         }
     }
 
-    /// Moves focus, writing the state bits that decide whether a ring is shown.
+    /// Moves focus off the element that held it when that element is no longer in the document.
     ///
-    /// Leaving a field that was typed into announces its value as settled, once, which is the
-    /// moment a form validates on. It is announced *after* focus has moved, so a handler that
-    /// reads what holds focus sees the answer the user's own action produced rather than the one
-    /// they were leaving.
-    /// Clears focus when the element that held it is no longer in the document.
+    /// While a modal surface holds the keyboard, focus goes to the surface's first focusable
+    /// element, so the surface's keys keep working. Otherwise nothing has focus.
     ///
     /// A node a view detached is still in the arena for a while, so the flag answers rather than
     /// the slot: a key aimed at a detached node runs listeners whose scope is already gone.
@@ -885,9 +956,30 @@ impl Window {
         if held {
             return;
         }
-        self.move_focus(None, zgui_input::FocusSource::Script, timestamp);
+        let inside = self.first_in_modal_trap();
+        self.move_focus(inside, zgui_input::FocusSource::Script, timestamp);
     }
 
+    /// The first focusable element of the innermost trap that focuses itself, if one is installed.
+    fn first_in_modal_trap(&self) -> Option<zgui_dom::NodeKey> {
+        let (root, options) = self.host.active_trap()?;
+        if !options.auto_focus {
+            return None;
+        }
+        let root = zgui_view_dom::id::to_document(root)?;
+        let document = self.document.borrow();
+        let layout = self.layout.borrow();
+        zgui_input::focus::order::focusables(document.store(), Some(&layout), root)
+            .first()
+            .copied()
+    }
+
+    /// Moves focus, writing the state bits that decide whether a ring is shown.
+    ///
+    /// Leaving a field that was typed into announces its value as settled, once, which is the
+    /// moment a form validates on. It is announced *after* focus has moved, so a handler that
+    /// reads what holds focus sees the answer the user's own action produced rather than the one
+    /// they were leaving.
     pub(crate) fn move_focus(
         &mut self,
         node: Option<zgui_dom::NodeKey>,
@@ -907,6 +999,7 @@ impl Window {
                 spatial: &self.scene.spatial,
                 scale: zgui_geom::Scale::new(self.scale),
                 filter: &filter,
+                overlay_shown: &|_| false,
             };
             // A script's move borrows the ring decision from how the user last interacted; the
             // cause recorded below stays programmatic, because *why* focus moved is a different
@@ -918,6 +1011,12 @@ impl Window {
             self.router.focus(&world, node, ring_source);
         }
         let arrived = self.router.interaction().focus.focused();
+        // An editable element that takes focus takes the selection with it.
+        if arrived.is_some_and(|node| {
+            crate::editing::Editors::is_selectable(&self.document.borrow(), node)
+        }) {
+            self.plain_selection = None;
+        }
         self.host.publish_focus(arrived);
         self.attach_caret(arrived);
         self.report_text_input();

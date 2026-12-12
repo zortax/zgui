@@ -105,8 +105,12 @@ fn scrollport_of(store: &LayoutStore, box_key: BoxKey) -> Option<Rect<DevicePx, 
     let layout = store.layout_of(box_key)?;
     let piece = store.fragment(*store.fragments_of_box(box_key).first()?)?;
     let padding = piece.padding_box();
-    let width = (padding.size.width.0 - layout.scrollbar_size.width.0).max(0.0);
-    let height = (padding.size.height.0 - layout.scrollbar_size.height.0).max(0.0);
+    // Overlay bars lie over the port and stay where they are as the content moves, so their strips
+    // are left out of the moved pixels as a gutter is.
+    let overlay = store.overlay_bars(box_key);
+    let width = (padding.size.width.0 - layout.scrollbar_size.width.0 - overlay.width.0).max(0.0);
+    let height =
+        (padding.size.height.0 - layout.scrollbar_size.height.0 - overlay.height.0).max(0.0);
     Some(Rect::new(
         padding.origin,
         Size::new(DevicePx(width), DevicePx(height)),

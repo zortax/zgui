@@ -43,6 +43,9 @@ pub struct Scrollport {
     pub content: Size<DevicePx, Device>,
     /// How far it has been scrolled, which may be past the end while an edge is displaced.
     pub offset: Point<DevicePx, Device>,
+    /// How thick the overlay bars drawn over the content are: the vertical bar as the width and the
+    /// horizontal bar as the height. Zero on an axis whose bar is in a gutter, or that has none.
+    pub overlay: Size<DevicePx, Device>,
 }
 
 impl Scrollport {
@@ -51,16 +54,40 @@ impl Scrollport {
     /// A bar that runs *down* the page is reserved out of the width, so the vertical bar's
     /// thickness is the width the content lost. This is the one place that has to be the right way
     /// round, and it is got right here rather than at each caller.
+    ///
+    /// An axis with no gutter takes the thickness of its overlay bar, if it has one.
     pub fn thickness(&self, axis: Axis) -> f32 {
+        let gutter = self.gutter(axis);
+        if gutter > 0.0 {
+            return gutter;
+        }
+        match axis {
+            Axis::Vertical => self.overlay.width.0,
+            Axis::Horizontal => self.overlay.height.0,
+        }
+    }
+
+    /// How wide the gutter reserved for the bar along `axis` is.
+    fn gutter(&self, axis: Axis) -> f32 {
         match axis {
             Axis::Vertical => self.inner.size.width.0 - self.content_box.size.width.0,
             Axis::Horizontal => self.inner.size.height.0 - self.content_box.size.height.0,
         }
     }
 
-    /// Whether `axis` reserved a gutter, and therefore has a track.
+    /// Whether `axis` reserved a gutter.
     pub fn reserves(&self, axis: Axis) -> bool {
+        self.gutter(axis) > 0.0
+    }
+
+    /// Whether `axis` has a bar: in a gutter, or over the content.
+    pub fn has_bar(&self, axis: Axis) -> bool {
         self.thickness(axis) > 0.0
+    }
+
+    /// Whether the bar along `axis` is drawn over the content, with no gutter.
+    pub fn is_overlay(&self, axis: Axis) -> bool {
+        !self.reserves(axis) && self.has_bar(axis)
     }
 
     /// The padding between the content box and the bar on `axis`.
@@ -127,14 +154,20 @@ pub const EPSILON: f32 = 1.0 / 64.0;
 ///
 /// A box that reserved no gutter draws nothing, which is every box in a document with nothing to
 /// scroll.
-pub fn kinds(layout: &ResolvedLayout) -> SmallVec<[FragmentKind; 4]> {
+///
+/// `overlay` is the thickness of the overlay bars, as [`Scrollport::overlay`] holds it.
+pub fn kinds(
+    layout: &ResolvedLayout,
+    overlay: Size<DevicePx, Device>,
+) -> SmallVec<[FragmentKind; 4]> {
     let mut kinds = SmallVec::new();
     let content_box = layout.content_box();
     for axis in Axis::BOTH {
-        let thickness = match axis {
-            Axis::Vertical => layout.scrollbar_size.width.0,
-            Axis::Horizontal => layout.scrollbar_size.height.0,
+        let (gutter, over) = match axis {
+            Axis::Vertical => (layout.scrollbar_size.width.0, overlay.width.0),
+            Axis::Horizontal => (layout.scrollbar_size.height.0, overlay.height.0),
         };
+        let thickness = if gutter > 0.0 { gutter } else { over };
         if thickness <= 0.0 {
             continue;
         }
@@ -189,6 +222,7 @@ mod tests {
             ),
             content: Size::new(DevicePx(185.0), DevicePx(400.0)),
             offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
+            overlay: Size::new(DevicePx(0.0), DevicePx(0.0)),
         }
     }
 
@@ -223,7 +257,7 @@ mod tests {
             ..ResolvedLayout::default()
         };
         assert_eq!(
-            kinds(&layout).as_slice(),
+            kinds(&layout, Size::new(DevicePx(0.0), DevicePx(0.0))).as_slice(),
             &[
                 FragmentKind::Scrollbar {
                     axis: Axis::Vertical,
@@ -240,7 +274,7 @@ mod tests {
         // can be dragged.
         layout.content_size = Size::new(DevicePx(185.0), DevicePx(200.0));
         assert_eq!(
-            kinds(&layout).as_slice(),
+            kinds(&layout, Size::new(DevicePx(0.0), DevicePx(0.0))).as_slice(),
             &[FragmentKind::Scrollbar {
                 axis: Axis::Vertical,
                 part: ScrollbarPart::Track
@@ -248,6 +282,9 @@ mod tests {
         );
 
         layout.scrollbar_size = Size::new(DevicePx(0.0), DevicePx(0.0));
-        assert!(kinds(&layout).is_empty(), "no gutter, no bar");
+        assert!(
+            kinds(&layout, Size::new(DevicePx(0.0), DevicePx(0.0))).is_empty(),
+            "no gutter, no bar"
+        );
     }
 }

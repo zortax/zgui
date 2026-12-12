@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use zgui_geom::{Device, DevicePx, Rect, Size};
 
-use crate::scroll::ScrollPosition;
+use crate::scroll::{ScrollPosition, ScrollViewport};
 
 /// A geometric quantity a view can ask to be told about.
 ///
@@ -27,6 +27,11 @@ pub enum Observed {
     ContentSize,
     /// The node's scroll offset, content extent and visible extent.
     ScrollPosition,
+    /// The node's scroll offset and visible extent.
+    ///
+    /// The same offset and extent [`Observed::ScrollPosition`] carries, without the content
+    /// extent: content that only grows or shrinks delivers nothing.
+    ScrollViewport,
 }
 
 /// One delivered observation.
@@ -45,6 +50,8 @@ pub enum ObservedValue {
     ContentSize(Size<DevicePx, Device>),
     /// A scroll position.
     ScrollPosition(ScrollPosition),
+    /// A scroll offset and visible extent.
+    ScrollViewport(ScrollViewport),
 }
 
 impl ObservedValue {
@@ -55,6 +62,7 @@ impl ObservedValue {
             Self::BorderSize(_) => Observed::BorderSize,
             Self::ContentSize(_) => Observed::ContentSize,
             Self::ScrollPosition(_) => Observed::ScrollPosition,
+            Self::ScrollViewport(_) => Observed::ScrollViewport,
         }
     }
 
@@ -86,6 +94,14 @@ impl ObservedValue {
     pub const fn as_scroll_position(self) -> Option<ScrollPosition> {
         match self {
             Self::ScrollPosition(position) => Some(position),
+            _ => None,
+        }
+    }
+
+    /// The scroll viewport, when this is one.
+    pub const fn as_scroll_viewport(self) -> Option<ScrollViewport> {
+        match self {
+            Self::ScrollViewport(viewport) => Some(viewport),
             _ => None,
         }
     }

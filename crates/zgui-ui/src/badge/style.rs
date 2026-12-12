@@ -58,10 +58,7 @@ style! { pub BadgeStyle =>
         color: var(--zui-color-foreground);
     }"
 ":scope[data-variant=\"ghost\"] { color: var(--zui-color-foreground); }"
-":scope[data-variant=\"link\"] {
-        color: var(--zui-color-primary);
-        text-underline-offset: 4px;
-    }"
+":scope[data-variant=\"link\"] { color: var(--zui-color-primary); }"
 
 ":scope:focus-visible {
         border-color: var(--zui-color-ring);

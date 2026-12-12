@@ -36,6 +36,17 @@ pub struct ScrollbarPaint {
 }
 
 impl ScrollbarPaint {
+    /// The same paint, with both colours faded to `alpha` of their own opacity.
+    #[must_use]
+    pub fn faded(self, alpha: f32) -> Self {
+        let alpha = alpha.clamp(0.0, 1.0);
+        Self {
+            track: self.track.with_alpha(self.track.alpha() * alpha),
+            thumb: self.thumb.with_alpha(self.thumb.alpha() * alpha),
+            ..self
+        }
+    }
+
     /// The colour one part is drawn in.
     pub fn color(&self, part: ScrollbarPart) -> Color {
         match part {
@@ -116,6 +127,26 @@ pub fn emit(
         .transformed(transform)
         .with_radii(paint.radii(part, bounds));
     usize::from(scene.push_quad(quad).is_some())
+}
+
+/// How visible the overlay bars of each scroll container are, from 0 (hidden) to 1 (shown).
+///
+/// Overlay bars are drawn over the content and hide while nothing scrolls. The window keeps when
+/// each container last scrolled or was hovered, so it answers this; the paint walk asks it for each
+/// container with overlay bars that it draws.
+pub trait OverlayAlpha {
+    /// How visible `container`'s overlay bars are.
+    fn alpha(&self, container: zgui_dom::NodeKey) -> f32;
+}
+
+/// Every overlay bar fully shown, for a caller that keeps no visibility.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AllShown;
+
+impl OverlayAlpha for AllShown {
+    fn alpha(&self, _: zgui_dom::NodeKey) -> f32 {
+        1.0
+    }
 }
 
 /// The paint a scrollbar takes when nothing has themed it.

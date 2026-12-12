@@ -39,18 +39,21 @@ fn focus_moves(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
-/// Tells `node` that focus arrived on it, exactly as a window does after the keyboard moved it.
+/// Tells `node` that focus arrived on it from `from`, exactly as a window does after a roving list
+/// moved it.
 ///
 /// The move and the arrival are two things: a roving list asks the host to focus an entry, and the
 /// window then delivers a focus event to whatever it focused. A test that only did the first would
-/// never run a single `on:focus_in` handler.
-fn focus_in(harness: &Harness, node: NodeId) {
+/// never run a single `on:focus_in` handler. The window reports a move the host was asked for as
+/// the program's.
+fn focus_in(harness: &Harness, from: NodeId, node: NodeId) {
     harness.window.dispatcher().send_to(
         node,
         zgui::vocab::EventKind::FocusIn,
-        zgui::vocab::Payload::Focus(zgui::vocab::FocusEvent::new(
-            zgui::vocab::FocusCause::Keyboard,
-        )),
+        zgui::vocab::Payload::Focus(zgui::vocab::FocusEvent {
+            related: Some(zgui::vocab::NodeId(from.as_u64())),
+            cause: zgui::vocab::FocusCause::Programmatic,
+        }),
     );
     harness.window.frame();
 }
@@ -113,6 +116,30 @@ fn the_page_it_opens_on_is_the_one_it_was_given_and_a_press_moves_it() {
     assert_eq!(
         harness.attribute(entries[0], "data-state").as_deref(),
         Some("inactive")
+    );
+}
+
+#[test]
+fn focus_the_program_returns_to_an_entry_leaves_the_page_alone() {
+    // A dialog stacked over the settings gives focus back to the entry that held it when it
+    // opened. The person chose another page since, by pointer, and that choice stands.
+    let harness = Harness::open();
+    let entries = settings(&harness);
+    let root = harness.only_child();
+
+    harness.click(entries[1]);
+    harness.window.dispatcher().send_to(
+        entries[0],
+        zgui::vocab::EventKind::FocusIn,
+        zgui::vocab::Payload::Focus(zgui::vocab::FocusEvent::new(
+            zgui::vocab::FocusCause::Programmatic,
+        )),
+    );
+    harness.window.frame();
+
+    assert_eq!(
+        harness.attribute(root, "data-page").as_deref(),
+        Some("terminal")
     );
 }
 
@@ -281,14 +308,14 @@ fn arrowing_the_page_list_shows_the_page_it_lands_on() {
         focus_moves(&harness),
         [format!("focus #{}", entries[1].as_u64())]
     );
-    focus_in(&harness, entries[1]);
+    focus_in(&harness, entries[0], entries[1]);
 
     assert_eq!(harness.semantics(entries[1]).selected, Some(true));
     assert_eq!(harness.semantics(entries[0]).selected, Some(false));
 
     // And back up again, which is the same key the other way round rather than a second rule.
     harness.press(entries[1], NamedKey::ArrowUp);
-    focus_in(&harness, entries[0]);
+    focus_in(&harness, entries[1], entries[0]);
     assert_eq!(harness.semantics(entries[0]).selected, Some(true));
 }
 

@@ -7,14 +7,23 @@
 //!
 //! [`Virtualize`] is the mechanism and takes no view of its own; [`VirtualList`] is the ordinary
 //! list built on it, and [`DataTable`](crate::data_table::DataTable) uses the same mechanism for
-//! its body.
+//! its body. Both are for rows of one declared height.
+//!
+//! [`KeyedVirtualize`] and [`KeyedVirtualList`] are the same pair for keyed rows of any height,
+//! which are measured once they are built.
 
+mod keyed;
+mod keyed_list;
 mod list;
+mod measured;
 mod style;
 mod window;
 
+pub use crate::virtualize::keyed::KeyedVirtualize;
+pub use crate::virtualize::keyed_list::{KeyedVirtualList, KeyedVirtualListProps};
 pub use crate::virtualize::list::{VirtualList, VirtualListProps};
-pub use crate::virtualize::style::VirtualListStyle;
+pub use crate::virtualize::measured::{MeasuredWindow, measured_window};
+pub use crate::virtualize::style::{KeyedVirtualListStyle, VirtualListStyle};
 pub use crate::virtualize::window::{MAX_EXTENT, VirtualWindow, window};
 
 use zgui::prelude::*;
@@ -60,9 +69,10 @@ use zgui::reactive::LocalStorage;
 ///
 /// A window is decided *before* the rows in it are built, so it cannot be decided from their
 /// heights: measuring row 4 200 means building row 4 200, which is the cost virtualisation exists
-/// to avoid. Every virtualised list in this library is therefore a fixed-height list, the height is
-/// declared, and a style sheet that disagrees with the declaration produces a scrollbar of the
-/// wrong length rather than a wrong set of rows.
+/// to avoid. This is therefore a fixed-height list, the height is declared, and a style sheet that
+/// disagrees with the declaration produces a scrollbar of the wrong length rather than a wrong set
+/// of rows. [`KeyedVirtualize`] estimates the rows it has not built instead, and measures the
+/// ones it has.
 ///
 /// The declaration is a signal, so an application that lets a person choose the row height moves
 /// the list that is open rather than the next one it builds. A plain number is a declaration that

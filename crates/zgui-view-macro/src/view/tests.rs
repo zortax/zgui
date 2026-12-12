@@ -442,8 +442,7 @@ fn control_flow_is_a_node_and_nests_wherever_one_does() {
     );
 }
 
-/// The head is a closure by token, checked before a single token of it is consumed, so the reading
-/// that is read once has no spelling at all.
+/// A head that cannot hold a closure is a parse error on the head, with the rewrite that fixes it.
 #[test]
 fn a_head_that_is_not_a_closure_is_a_parse_error_on_the_head() {
     let message = error("for item in items.get(), key = |i: &T| i.id { {item} }");
@@ -456,11 +455,17 @@ fn a_head_that_is_not_a_closure_is_a_parse_error_on_the_head() {
     let message = error("if open.get() { \"a\" }");
     assert!(message.contains("`if` takes a closure"), "{message}");
     assert!(message.contains("`if move || open.get()`"), "{message}");
+}
 
-    // A bare name may already hold a closure, and that is the one head with a component spelling
-    // and no keyword.
-    let message = error("if chosen { \"a\" }");
-    assert!(message.contains("`Show(when = chosen) { … }`"), "{message}");
+/// A name, a field or a call may hold a closure, so its type decides and the macro accepts it.
+#[test]
+fn a_head_that_may_hold_a_closure_is_checked_by_its_type() {
+    let lowered = expand("for row in rows, key = |r: &R| r.id { if row_open { {row.label} } }");
+    assert!(lowered.contains("flow::reactive(rows)"), "{lowered}");
+    assert!(lowered.contains("flow::reactive(row_open)"), "{lowered}");
+
+    let lowered = expand("if self.open { \"a\" }");
+    assert!(lowered.contains("flow::reactive(self.open)"), "{lowered}");
 }
 
 #[test]

@@ -17,8 +17,11 @@ use crate::scroll_region::bar::{Scrollport, travel};
 /// An axis with no gutter answers with an empty rectangle rather than a hairline, so nothing has to
 /// ask twice before drawing.
 pub fn track(port: &Scrollport, axis: Axis) -> Rect<DevicePx, Device> {
-    if !port.reserves(axis) {
+    if !port.has_bar(axis) {
         return Rect::ZERO;
+    }
+    if port.is_overlay(axis) {
+        return overlay_track(port, axis);
     }
     let (outer, content) = (port.padding_box, port.content_box);
     // The near edge of each strip is the content edge plus the padding on that side, which is the
@@ -35,6 +38,56 @@ pub fn track(port: &Scrollport, axis: Axis) -> Rect<DevicePx, Device> {
             Point::new(left, outer.bottom()),
         ),
     }
+}
+
+/// The strip an overlay bar covers: along the inner border edge, over the content and its padding.
+///
+/// The vertical bar runs the full height and owns the corner, as a classic one does. The horizontal
+/// bar stops short of the vertical one when there is one.
+fn overlay_track(port: &Scrollport, axis: Axis) -> Rect<DevicePx, Device> {
+    let outer = port.padding_box;
+    let thickness = port.thickness(axis);
+    match axis {
+        Axis::Vertical => Rect::from_corners(
+            Point::new(DevicePx(outer.right().0 - thickness), outer.top()),
+            Point::new(outer.right(), outer.bottom()),
+        ),
+        Axis::Horizontal => Rect::from_corners(
+            Point::new(outer.left(), DevicePx(outer.bottom().0 - thickness)),
+            Point::new(
+                DevicePx(outer.right().0 - port.thickness(Axis::Vertical)),
+                outer.bottom(),
+            ),
+        ),
+    }
+}
+
+/// The strips overlay bars of `overlay` thickness cover along the edges of `padding_box`.
+///
+/// Each strip runs the whole edge, so it also covers the place a thumb of either bar can be.
+pub fn overlay_strips(
+    padding_box: Rect<DevicePx, Device>,
+    overlay: Size<DevicePx, Device>,
+) -> impl Iterator<Item = Rect<DevicePx, Device>> {
+    let vertical = (overlay.width.0 > 0.0).then(|| {
+        Rect::from_corners(
+            Point::new(
+                DevicePx(padding_box.right().0 - overlay.width.0),
+                padding_box.top(),
+            ),
+            Point::new(padding_box.right(), padding_box.bottom()),
+        )
+    });
+    let horizontal = (overlay.height.0 > 0.0).then(|| {
+        Rect::from_corners(
+            Point::new(
+                padding_box.left(),
+                DevicePx(padding_box.bottom().0 - overlay.height.0),
+            ),
+            Point::new(padding_box.right(), padding_box.bottom()),
+        )
+    });
+    vertical.into_iter().chain(horizontal)
 }
 
 /// Where the thumb on `axis` sits, and nothing when the content cannot move.
@@ -86,6 +139,7 @@ mod tests {
             ),
             content: Size::new(DevicePx(570.0), DevicePx(370.0)),
             offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
+            overlay: Size::new(DevicePx(0.0), DevicePx(0.0)),
         }
     }
 
@@ -164,6 +218,7 @@ mod tests {
             ),
             content: Size::new(DevicePx(1182.25), DevicePx(4000.0)),
             offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
+            overlay: Size::new(DevicePx(0.0), DevicePx(0.0)),
         };
         let down = track(&port, Axis::Vertical);
         assert_eq!(down.left(), port.content_box.right());
@@ -190,6 +245,7 @@ mod tests {
             ),
             content: Size::new(DevicePx(258.0), DevicePx(316.0)),
             offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
+            overlay: Size::new(DevicePx(0.0), DevicePx(0.0)),
         }
     }
 
@@ -230,5 +286,45 @@ mod tests {
             "the end of the content is the corner: {:?}",
             at_end
         );
+    }
+}
+
+#[cfg(test)]
+mod overlay {
+    use zgui_geom::{DevicePx, Point, Rect, Size};
+
+    use super::{thumb, track};
+    use crate::axis::Axis;
+    use crate::scroll_region::bar::Scrollport;
+
+    /// A two-hundred-pixel port with no gutter and an eight-pixel overlay bar down its right.
+    fn port() -> Scrollport {
+        let whole = Rect::new(
+            Point::new(DevicePx(0.0), DevicePx(0.0)),
+            Size::new(DevicePx(200.0), DevicePx(200.0)),
+        );
+        Scrollport {
+            padding_box: whole,
+            inner: whole,
+            content_box: whole,
+            content: Size::new(DevicePx(200.0), DevicePx(400.0)),
+            offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
+            overlay: Size::new(DevicePx(8.0), DevicePx(0.0)),
+        }
+    }
+
+    #[test]
+    fn an_overlay_bar_lies_over_the_content_against_the_border() {
+        let port = port();
+        assert!(port.is_overlay(Axis::Vertical));
+        assert!(!port.reserves(Axis::Vertical));
+        let down = track(&port, Axis::Vertical);
+        assert_eq!(down.left().0, 192.0);
+        assert_eq!(down.right().0, 200.0);
+        assert_eq!(down.size.height.0, 200.0);
+        let grip = thumb(&port, Axis::Vertical);
+        assert_eq!(grip.size.height.0, 100.0, "half the content is visible");
+        assert_eq!(grip.size.width.0, 8.0);
+        assert!(track(&port, Axis::Horizontal).is_empty());
     }
 }

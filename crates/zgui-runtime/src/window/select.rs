@@ -27,6 +27,17 @@ impl Window {
         !matches!(self.used_user_select(node), UserSelectValue::None)
     }
 
+    /// Whether a pointer press at `node`, outside every editable element, may select its text.
+    ///
+    /// Only an explicit `text` or `all` at or above the node allows it. The document's root says
+    /// `auto`, which counts as `none` for text that is not editable.
+    pub(crate) fn selects_plain_text(&self, node: NodeKey) -> bool {
+        matches!(
+            self.used_user_select(node),
+            UserSelectValue::Text | UserSelectValue::All
+        )
+    }
+
     /// The used value of `user-select` at one element.
     ///
     /// `auto` on an element with selectable text is `text` and stops the walk, which is the

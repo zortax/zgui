@@ -1,7 +1,7 @@
 //! What a style sheet says about drawing a box with an application's own shader.
 //!
-//! There is no `@property` registration in this build, so an effect is named through a custom
-//! property — the same route `zgui-fill` and `zgui-text-fill` take, and for the same reason: a
+//! The engine has no property for an effect, so an effect is named through a custom property —
+//! the same route `zgui-fill` and `zgui-text-fill` take, and for the same reason: a
 //! custom property's computed value is a token stream rather than a typed value, which is what
 //! makes it the non-forking way to feed this engine something it has no property for.
 //!
@@ -25,8 +25,8 @@
 //!
 //! # These properties inherit
 //!
-//! An unregistered custom property inherits, and there is no `@property` registration in this build
-//! to say otherwise, so `--zgui-corner-shape` on a card is also on everything inside the card. A
+//! An unregistered custom property inherits, and none of these is registered with `@property`, so
+//! `--zgui-corner-shape` on a card is also on everything inside the card. A
 //! descendant that paints no background of its own draws nothing either way, which is the ordinary
 //! case and why this is survivable; a descendant that *does* paint one would otherwise take its
 //! ancestor's shape without asking. A subtree opts out by writing `none`, which every one of these

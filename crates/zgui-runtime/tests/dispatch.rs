@@ -78,3 +78,51 @@ fn what_a_listener_creates_belongs_to_the_window_and_is_disposed_of_with_it() {
         "what the handler created was owned by nothing, so closing the window freed nothing"
     );
 }
+
+thread_local! {
+    /// Whether the poll context below is entered on this thread.
+    static ENTERED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A poll context that records whether it is entered.
+struct Recording;
+
+impl zgui_reactive::PollContext for Recording {
+    fn enter(&self, poll: &mut dyn FnMut()) {
+        let outer = ENTERED.replace(true);
+        poll();
+        ENTERED.set(outer);
+    }
+}
+
+/// A listener runs inside the poll context, so it reaches the runtime a UI-thread task reaches.
+#[test]
+fn a_listener_runs_inside_the_installed_poll_context() {
+    let entered = Rc::new(Cell::new(None));
+    let recorded = Rc::clone(&entered);
+    let mut app = support::app(CSS, move |cx: &mut BuildCx<'_>| {
+        let recorded = Rc::clone(&recorded);
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .on(zgui_view::events::CLICK, move |_| {
+                    recorded.set(Some(ENTERED.get()));
+                })
+                .into_view()
+                .build(cx),
+        )
+    });
+    zgui_reactive::set_poll_context(Rc::new(Recording));
+
+    app.settle(4);
+    app.deliver_to_first(click_at(PointerAction::Moved));
+    app.deliver_to_first(click_at(PointerAction::Pressed));
+    app.deliver_to_first(click_at(PointerAction::Released));
+    app.settle(4);
+    assert_eq!(
+        entered.get(),
+        Some(true),
+        "the listener ran outside the context"
+    );
+    app.shut_down();
+}

@@ -71,7 +71,6 @@ pub fn ModalSurface(
     // A modal surface is on the modal band unless it was itself opened from something higher, and
     // everything opened inside it is raised to whatever it ended up on.
     let at = SurfaceElevation::raise(OverlayLayer::Modal);
-    at.publish();
     let open = state.open_signal();
     use_scroll_lock(open);
     let dismiss = UnsyncCallback::new(move |_reason: DismissReason| state.close());
@@ -81,10 +80,12 @@ pub fn ModalSurface(
     let attrs = StoredValue::new_local(attrs);
     let children = StoredValue::new_local(children);
 
+    // The portal is built on each opening, so its content goes to the end of the band and is
+    // drawn over every surface on the band that opened before it.
     view! {
-        Portal(layer = {at.layer()}) {
-            Elevated(at = at) {
-                Presence(present = open, surface = {state.content()}) {
+        Presence(present = open, surface = {state.content()}) {
+            Portal(layer = {at.layer()}) {
+                Elevated(at = at) {
                     if move || scrim {
                         Scrim()
                     } else {}
@@ -95,7 +96,10 @@ pub fn ModalSurface(
                         dismiss_on_outside_press = dismiss_on_outside_press,
                         dismiss_on_escape = dismiss_on_escape
                     ) {
-                        FocusScope(options = {FocusTrapOptions::MODAL}, class = "zui-overlay-scope") {
+                        // The trap follows `open`, not the mount: a surface on its way out gives
+                        // focus back as its exit starts, so a key pressed during the exit reaches
+                        // what the surface was opened from rather than a field nobody can see.
+                        FocusScope(trapped = open, options = {FocusTrapOptions::MODAL}, class = "zui-overlay-scope") {
                             OverlaySurface(
                                 state = state,
                                 role = role,

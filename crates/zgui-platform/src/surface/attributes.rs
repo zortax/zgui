@@ -6,6 +6,7 @@ use zgui_vocab::SharedString;
 use crate::monitor::MonitorTarget;
 use crate::surface::chrome::{Decorations, FullscreenMode, WindowLevel};
 use crate::surface::icon::WindowIcon;
+use crate::surface::id::SurfaceId;
 use crate::surface::role::{LayerPlacement, PopupPlacement, SurfaceRole};
 use crate::surface::timing::ComposeAhead;
 use crate::theme::ColorScheme;
@@ -58,6 +59,17 @@ pub struct SurfaceAttributes {
     pub fullscreen: Option<FullscreenMode>,
     /// Where it should sit in the stacking order.
     pub level: WindowLevel,
+    /// The window this one belongs to, such as the main window of a dialog or a tool window.
+    ///
+    /// The desktop keeps the window above its parent. A tiling desktop floats it. What happens to
+    /// it when the parent closes, hides or is minimised is the desktop's decision. A backend that
+    /// has no such relation, and a parent that is not an ordinary window, give it no parent.
+    pub parent: Option<SurfaceId>,
+    /// Whether the window is a modal dialog of its parent.
+    ///
+    /// A hint to the desktop, which can then keep the user from using the parent until the dialog
+    /// closes. The application still decides what input its parent takes. Read only with a parent.
+    pub modal: bool,
     /// The picture the desktop should show for it, where the desktop takes one from the window.
     pub icon: Option<WindowIcon>,
     /// A light or dark preference for this surface alone; absent follows the desktop.
@@ -110,6 +122,8 @@ impl SurfaceAttributes {
             maximized: false,
             fullscreen: None,
             level: WindowLevel::Normal,
+            parent: None,
+            modal: false,
             icon: None,
             theme: None,
             title_buttons: None,
@@ -126,6 +140,12 @@ impl SurfaceAttributes {
     /// The same attributes with an application identifier.
     pub fn with_application_id(mut self, id: impl Into<SharedString>) -> Self {
         self.application_id = Some(id.into());
+        self
+    }
+
+    /// The same attributes as a window that belongs to the window `parent`.
+    pub fn with_parent(mut self, parent: SurfaceId) -> Self {
+        self.parent = Some(parent);
         self
     }
 
@@ -224,6 +244,18 @@ mod tests {
         assert_eq!(lock.role, SurfaceRole::Lock("DP-1".into()));
         assert!(!lock.resizable);
         assert_eq!(lock.decorations, Decorations::None);
+    }
+
+    #[test]
+    fn a_new_window_belongs_to_no_other_until_it_is_given_a_parent() {
+        use crate::surface::id::SurfaceId;
+
+        let attributes = SurfaceAttributes::new("settings");
+        assert_eq!(attributes.parent, None);
+        assert!(!attributes.modal);
+        let owned = attributes.with_parent(SurfaceId::new(3));
+        assert_eq!(owned.parent, Some(SurfaceId::new(3)));
+        assert_eq!(owned.role, super::SurfaceRole::Toplevel);
     }
 
     #[test]

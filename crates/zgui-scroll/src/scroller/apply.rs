@@ -105,6 +105,41 @@ impl Scroller {
         }
     }
 
+    /// Moves one container by `by` because its content moved, not because anybody scrolled.
+    ///
+    /// The offset moves at once and is clamped as an instant scroll is. Unlike one, a running
+    /// motion is kept: a smooth scroll is shifted by the same amount, so it lands at the same place
+    /// in the content, and a fling keeps its speed. Answers whether the offset moved.
+    pub fn shift(
+        &mut self,
+        store: &LayoutStore,
+        container: NodeKey,
+        by: Size<DevicePx, Device>,
+    ) -> bool {
+        if chain::negligible(by) {
+            return false;
+        }
+        let Some(limit) = code_region_of_element(store, container).map(|region| region.limit())
+        else {
+            return false;
+        };
+        let at = self.offset_of(container);
+        let to = Point::new(
+            DevicePx((at.x.0 + by.width.0).clamp(0.0, limit.x.0)),
+            DevicePx((at.y.0 + by.height.0).clamp(0.0, limit.y.0)),
+        );
+        if let Some(Motion::Smooth(tween)) = self.motions.get_mut(&container) {
+            tween.shift(Point::new(by.width, by.height));
+        }
+        if at == to {
+            return false;
+        }
+        let landed = self.offsets.scroll_to(store, container, to);
+        self.compose(container);
+        self.record(container, at, landed);
+        true
+    }
+
     /// Hands one container the speed a gesture let go of it with, in device pixels per second.
     ///
     /// A fling towards an edge the container is already at is not installed: it would spend the

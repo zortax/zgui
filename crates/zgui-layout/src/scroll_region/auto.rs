@@ -57,9 +57,15 @@ pub fn revise<C: MeasureContent>(tree: &mut LayoutTree<'_, C>, root: BoxKey) -> 
             return true;
         };
         let held = tree.store().auto_scroll(key);
+        // A box whose bars take no space (overlay bars, or `scrollbar-width: none`) has no gutter
+        // to decide, and a second pass for it would change nothing.
+        let reserves = tree
+            .store()
+            .bar_style(key)
+            .is_none_or(|bar| bar.gutter_width() > 0.0);
         let wanted = (
-            horizontal && layout.content_size.width.0 > layout.size.width.0 + EPSILON,
-            vertical && layout.content_size.height.0 > layout.size.height.0 + EPSILON,
+            reserves && horizontal && layout.content_size.width.0 > layout.size.width.0 + EPSILON,
+            reserves && vertical && layout.content_size.height.0 > layout.size.height.0 + EPSILON,
         );
         if wanted == held {
             return true;

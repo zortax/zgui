@@ -25,8 +25,8 @@ use crate::shader::{ShaderId, ShaderMode, ShaderReads};
 
 /// The custom properties a style sheet names an effect through.
 ///
-/// There is no `@property` registration in this build, so an effect is named through a custom
-/// property. The names live here rather than beside either reader because both the paint stage and
+/// The engine has no property for an effect, so an effect is named through a custom property.
+/// The names live here rather than beside either reader because both the paint stage and
 /// the layout stage need them: one to draw the effect, the other to know how far it reads, and a
 /// second copy of either name is a box that is drawn filtered and damaged as though it were not.
 pub mod property {
