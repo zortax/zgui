@@ -39,11 +39,14 @@ pub(crate) fn install(menus: &mut Menus, menu: &AppMenu, waker: Arc<dyn Waker>) 
         }
     }));
     let bar = Menu::new();
-    for submenu in &menu.menus {
-        let built = build_submenu(submenu);
-        if let Err(error) = bar.append(&built) {
+    let built: Vec<_> = menu.menus.iter().map(build_submenu).collect();
+    for submenu in &built {
+        if let Err(error) = bar.append(submenu) {
             tracing::warn!(target: "zgui::platform", %error, "a menu could not be added");
         }
+    }
+    bar.init_for_nsapp();
+    for (submenu, built) in menu.menus.iter().zip(&built) {
         if submenu.holds(MenuRole::Minimize) {
             built.set_as_windows_menu_for_nsapp();
         }
@@ -51,7 +54,6 @@ pub(crate) fn install(menus: &mut Menus, menu: &AppMenu, waker: Arc<dyn Waker>) 
             built.set_as_help_menu_for_nsapp();
         }
     }
-    bar.init_for_nsapp();
     menus.current = Some(bar);
     crate::macos::keys::keep_native(&native_shortcuts(menu));
 }
