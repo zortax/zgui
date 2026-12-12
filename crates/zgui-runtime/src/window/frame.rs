@@ -143,6 +143,12 @@ impl Window {
             zgui_platform::SurfaceEvent::ColorSchemeChanged(scheme) => {
                 self.set_platform_color_scheme(*scheme)
             }
+            // The platform discarded the surface's pixels. The redraw it sends next draws all of
+            // them, so this asks for no frame of its own.
+            zgui_platform::SurfaceEvent::Exposed => {
+                self.damage = DamageSet::full();
+                false
+            }
             // The first frame reached the screen. Nothing changes in what the window draws.
             zgui_platform::SurfaceEvent::Presented => {
                 self.handle.set_presented();
@@ -205,6 +211,7 @@ impl Window {
                     | zgui_platform::SurfaceEvent::ScaleFactorChanged { .. }
                     | zgui_platform::SurfaceEvent::Focused(true)
                     | zgui_platform::SurfaceEvent::Occluded(false)
+                    | zgui_platform::SurfaceEvent::Exposed
             )
     }
 
@@ -296,12 +303,6 @@ impl Window {
             // what produces a flash of empty window at launch.
             self.surface.set_visible(true);
             self.first_frame = false;
-            if !self.surface.contents_survive_show() {
-                // Mapping can discard the hidden presentation. Include the full scene in
-                // the next paint emission so the first visible frame restores every pixel.
-                self.damage = DamageSet::full();
-                self.request_frame();
-            }
         } else if self.first_frame
             && !self.starved
             && matches!(outcome, FrameOutcome::Skipped(SkipReason::Occluded))

@@ -40,9 +40,16 @@ pub enum SurfaceEvent {
     },
     /// The surface should be drawn.
     ///
-    /// This arrives only in answer to a redraw request. Nothing else produces it — not a reached
-    /// deadline, not a wake — so anything that wants a frame has to ask for one.
+    /// This arrives in answer to a redraw request, and after [`SurfaceEvent::Exposed`]. Nothing
+    /// else produces it — not a reached deadline, not a wake — so anything that wants a frame has
+    /// to ask for one.
     RedrawRequested,
+    /// The platform discarded the pixels the surface showed.
+    ///
+    /// A [`SurfaceEvent::RedrawRequested`] comes next, and that frame must draw the whole surface
+    /// again. X11 discards the pixels when it maps a window, and when it uncovers a window that no
+    /// compositor redirects.
+    Exposed,
     /// The platform is ready for the frame the renderer holds.
     ///
     /// This arrives only after a surface answered [`Surface::present_now`](crate::Surface::present_now)
