@@ -4,7 +4,7 @@
 //! here, once, so that nothing above the platform seam has to ask which desktop it is on — and so
 //! that the day one of them turns out to be wrong there is a single place to correct it.
 
-use zgui_platform::scroll::{ScrollDirection, ScrollSettings, WheelMotion};
+use zgui_platform::scroll::{Inertia, ScrollDirection, ScrollSettings, WheelMotion};
 
 /// What a scroll from this desktop's devices means.
 ///
@@ -27,6 +27,7 @@ pub fn desktop_scroll_settings() -> ScrollSettings {
         .with_lines_per_notch(LINES_PER_NOTCH)
         .with_direction(ScrollDirection::AsReported)
         .with_wheel(WHEEL)
+        .with_inertia(INERTIA)
 }
 
 /// How many lines of text one detent of a notched wheel asks for here.
@@ -62,6 +63,18 @@ const WHEEL: WheelMotion = WheelMotion::Discrete;
 /// again would be animating each of its thirty little deltas separately, which crawls.
 #[cfg(target_os = "macos")]
 const WHEEL: WheelMotion = WheelMotion::Continuous;
+
+/// Who carries a touchpad gesture on after the fingers lift.
+///
+/// libinput on Linux sends nothing after the lift, so the framework carries the content on.
+#[cfg(not(target_os = "macos"))]
+const INERTIA: Inertia = Inertia::Framework;
+
+/// Who carries a touchpad gesture on after the fingers lift.
+///
+/// The macOS window server sends the momentum as scroll events of its own.
+#[cfg(target_os = "macos")]
+const INERTIA: Inertia = Inertia::Platform;
 
 #[cfg(test)]
 mod tests {
