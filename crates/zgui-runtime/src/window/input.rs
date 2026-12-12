@@ -115,6 +115,9 @@ impl Window {
             // Each event and the events it causes carry the moment the platform stamped it. Events
             // without a stamp carry the frame's moment.
             let stamp = queued.event.timestamp().unwrap_or(timestamp);
+            // An element can leave the document after the last frame checked focus, and a key
+            // routed to it would reach nothing.
+            self.drop_focus_that_went(stamp);
             self.dispatch_one(&queued.event, &queued.samples, stamp);
             if position < last {
                 owed |= self.settle_between_events(stamp);
@@ -327,6 +330,8 @@ impl Window {
         // typed a space and clicked itself is neither. A key the editing model refused still falls
         // through, which is what leaves tab moving the focus out of a field.
         let typed = dispatched.default_allowed && self.edit_focused(event, timestamp);
+        // The copy chord copies a selection in plain text when no editable element took it.
+        let typed = typed || (dispatched.default_allowed && self.copy_plain_on(event));
         // A key that arrives during a composition belongs to the composition even though the input
         // method did not consume it — the window system forwards every one of them. Left to take a
         // framework default it moves the focus or activates a control out from under provisional
@@ -409,6 +414,22 @@ impl Window {
         // surface identical to the one just presented. A handler whose work genuinely outlives the
         // frame — a task that finishes later, an effect scheduled from a callback — asks for
         // itself, from where it finishes.
+    }
+
+    /// Copies the selection in plain text if `event` presses the copy chord, and reports whether
+    /// it did.
+    fn copy_plain_on(&mut self, event: &SurfaceEvent) -> bool {
+        let SurfaceEvent::Key {
+            state: zgui_vocab::KeyState::Pressed,
+            event: key,
+            modifiers,
+            ..
+        } = event
+        else {
+            return false;
+        };
+        zgui_edit::editor::keys::command(key, *modifiers) == Some(zgui_edit::Command::Copy)
+            && self.copy_plain()
     }
 
     /// Records the menu action a key press is the shortcut of.
@@ -915,13 +936,10 @@ impl Window {
         }
     }
 
-    /// Moves focus, writing the state bits that decide whether a ring is shown.
+    /// Moves focus off the element that held it when that element is no longer in the document.
     ///
-    /// Leaving a field that was typed into announces its value as settled, once, which is the
-    /// moment a form validates on. It is announced *after* focus has moved, so a handler that
-    /// reads what holds focus sees the answer the user's own action produced rather than the one
-    /// they were leaving.
-    /// Clears focus when the element that held it is no longer in the document.
+    /// While a modal surface holds the keyboard, focus goes to the surface's first focusable
+    /// element, so the surface's keys keep working. Otherwise nothing has focus.
     ///
     /// A node a view detached is still in the arena for a while, so the flag answers rather than
     /// the slot: a key aimed at a detached node runs listeners whose scope is already gone.
@@ -941,9 +959,30 @@ impl Window {
         if held {
             return;
         }
-        self.move_focus(None, zgui_input::FocusSource::Script, timestamp);
+        let inside = self.first_in_modal_trap();
+        self.move_focus(inside, zgui_input::FocusSource::Script, timestamp);
     }
 
+    /// The first focusable element of the innermost trap that focuses itself, if one is installed.
+    fn first_in_modal_trap(&self) -> Option<zgui_dom::NodeKey> {
+        let (root, options) = self.host.active_trap()?;
+        if !options.auto_focus {
+            return None;
+        }
+        let root = zgui_view_dom::id::to_document(root)?;
+        let document = self.document.borrow();
+        let layout = self.layout.borrow();
+        zgui_input::focus::order::focusables(document.store(), Some(&layout), root)
+            .first()
+            .copied()
+    }
+
+    /// Moves focus, writing the state bits that decide whether a ring is shown.
+    ///
+    /// Leaving a field that was typed into announces its value as settled, once, which is the
+    /// moment a form validates on. It is announced *after* focus has moved, so a handler that
+    /// reads what holds focus sees the answer the user's own action produced rather than the one
+    /// they were leaving.
     pub(crate) fn move_focus(
         &mut self,
         node: Option<zgui_dom::NodeKey>,
@@ -975,6 +1014,12 @@ impl Window {
             self.router.focus(&world, node, ring_source);
         }
         let arrived = self.router.interaction().focus.focused();
+        // An editable element that takes focus takes the selection with it.
+        if arrived.is_some_and(|node| {
+            crate::editing::Editors::is_selectable(&self.document.borrow(), node)
+        }) {
+            self.plain_selection = None;
+        }
         self.host.publish_focus(arrived);
         self.attach_caret(arrived);
         self.report_text_input();

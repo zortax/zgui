@@ -136,6 +136,38 @@ impl LayerStack {
         id
     }
 
+    /// Registers a surface on `band` over `surface` that answers neither presses nor Escape.
+    ///
+    /// A press on it belongs to it, so the layers below it do not count the press as outside.
+    /// What a toast region is: it sits above an open dialog, and pressing a toast leaves the dialog
+    /// open.
+    pub fn push_passive(&self, band: OverlayLayer, surface: NodeRef) -> LayerId {
+        let ordinal = self.next.get();
+        self.next.set(ordinal + 1);
+        let id = LayerId::new(ordinal);
+        self.entries
+            .borrow_mut()
+            .push(Entry::new(id, band, ordinal, surface).passive());
+        id
+    }
+
+    /// Whether `target` is inside a live layer that sits above `id`.
+    ///
+    /// A press there belongs to that layer, so it is not outside `id`.
+    pub fn covered(&self, id: LayerId, target: NodeId) -> bool {
+        let mut entries = self.entries.borrow_mut();
+        let Some(rank) = entries
+            .iter()
+            .find(|entry| entry.id() == id)
+            .map(Entry::rank)
+        else {
+            return false;
+        };
+        entries
+            .iter_mut()
+            .any(|entry| entry.rank() > rank && entry.live() && entry.surface().contains(target))
+    }
+
     /// Takes a layer out. Removing one that is not there does nothing.
     pub fn pop(&self, id: LayerId) {
         self.entries.borrow_mut().retain(|entry| entry.id() != id);
@@ -185,7 +217,7 @@ impl LayerStack {
         let mut entries = self.entries.borrow_mut();
         let mut best: Option<((OverlayLayer, u64), LayerId)> = None;
         for entry in entries.iter_mut() {
-            if !entry.live() || !want(entry) {
+            if entry.is_passive() || !entry.live() || !want(entry) {
                 continue;
             }
             if best.is_none_or(|(rank, _)| entry.rank() > rank) {
@@ -195,7 +227,7 @@ impl LayerStack {
         best.map(|(_, id)| id)
     }
 
-    /// How many layers are open.
+    /// How many layers are registered, passive ones included.
     pub fn len(&self) -> usize {
         self.entries.borrow().len()
     }

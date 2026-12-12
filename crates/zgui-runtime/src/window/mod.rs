@@ -17,6 +17,7 @@ mod drag;
 pub mod frame;
 pub mod input;
 pub mod observe;
+mod plain_text;
 pub mod pointer_text;
 pub mod present;
 pub mod probe;
@@ -394,6 +395,10 @@ pub struct Window {
     selecting: Option<crate::window::pointer_text::Selecting>,
     /// Where the pointer of the selecting drag is, for the frames that scroll its field.
     drag_pointer: Option<crate::window::pointer_text::DragPointer>,
+    /// The selection in text outside editable elements, if there is one.
+    plain_selection: Option<crate::window::plain_text::PlainSelection>,
+    /// The bands the plain-text selection is drawn as. Its blink is never started.
+    plain_marks: crate::caret::Carets,
     /// The caret and field the last caret reveal measured.
     ///
     /// A reveal runs only when this changes, so a field a person scrolled stays where it is until
@@ -814,6 +819,8 @@ impl Window {
             focus_modality: zgui_input::FocusSource::Keyboard,
             vertical_goal: None,
             selecting: None,
+            plain_selection: None,
+            plain_marks: crate::caret::Carets::new(),
             drag_pointer: None,
             revealed: None,
             text_clicks: crate::window::pointer_text::TextClicks::default(),

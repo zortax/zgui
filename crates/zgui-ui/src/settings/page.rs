@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use zgui::prelude::*;
 use zgui::reactive::LocalStorage;
-use zgui::vocab::UiState;
+use zgui::vocab::{FocusCause, UiState};
 use zgui::{component, view};
 use zgui_ui_primitives::use_roving_item_when;
 
@@ -40,6 +40,10 @@ use crate::settings::style;
 /// The focus and the shown pane move together, so there is never an entry highlighted beside a
 /// pane that belongs to a different one. A pane of preferences costs a layout and nothing else,
 /// which is what makes that the right way round here.
+///
+/// Focus the program moves to an entry from outside the list shows nothing. A dialog that closes
+/// over the settings gives focus back to the entry that held it, and the page the person chose
+/// since stays shown.
 #[component]
 pub fn SettingsPage(
     /// Which pane this entry shows.
@@ -107,11 +111,29 @@ pub fn SettingsPage(
 
     let on_focus = {
         let show = show.clone();
-        move |_: &mut EventCx<'_, events::FocusIn>| {
+        move |ev: &mut EventCx<'_, events::FocusIn>| {
             if let Some(item) = item {
                 item.activate();
             }
-            show();
+            // An arrow key moves focus through the host, which reports it as the program's move,
+            // so a move from another entry counts as the user's.
+            let from_entry = ev.related.is_some_and(|related| {
+                item.is_some_and(|item| {
+                    item.group()
+                        .collection()
+                        .items_untracked()
+                        .iter()
+                        .any(|entry| {
+                            entry
+                                .node()
+                                .get_untracked()
+                                .is_some_and(|node| node.as_u64() == related.0)
+                        })
+                })
+            });
+            if from_entry || matches!(ev.cause, FocusCause::Keyboard | FocusCause::Pointer) {
+                show();
+            }
         }
     };
 

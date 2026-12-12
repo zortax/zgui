@@ -11,13 +11,14 @@
 //!
 //! How far a device's scroll actually asked to go is a separate question with three owners, and it
 //! is answered in [`asked`](self) rather than here. What a held offset owes when the window is
-//! resized or moved to another output — the one thing that changes a scroll position without
-//! anything having scrolled — is answered in [`extent`](self).
+//! resized or moved to another output is answered in [`extent`](self). How an offset follows content
+//! that changes size above the scrollport is answered in [`anchor`](self).
 //!
 //! `A11Y` rides along on the same container, and only on it. A scrolled list moves five thousand
 //! nodes on the screen and changes exactly one thing the accessibility tree cares about — the
 //! container's own scroll position — because every descendant's bounds are published relative to it.
 
+mod anchor;
 mod asked;
 mod bar;
 mod extent;

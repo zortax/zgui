@@ -17,8 +17,8 @@
 //! sensitive to and none of which is the thing being claimed.
 
 use zgui_ui::{
-    ComboboxStyle, CommandStyle, DataTableStyle, MenuStyle, NativeSelectStyle, SelectStyle,
-    VirtualListStyle,
+    ComboboxStyle, CommandStyle, DataTableStyle, KeyedVirtualListStyle, MenuStyle,
+    NativeSelectStyle, SelectStyle, VirtualListStyle,
 };
 
 /// Every style sheet in the library that makes something scroll, and what it is called.
@@ -35,6 +35,7 @@ fn scrolling_sheets() -> Vec<(&'static str, &'static str)> {
         ("command", CommandStyle::CSS),
         ("data table", DataTableStyle::CSS),
         ("virtualiser", VirtualListStyle::CSS),
+        ("keyed virtualiser", KeyedVirtualListStyle::CSS),
     ]
 }
 

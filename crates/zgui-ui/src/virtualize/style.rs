@@ -3,10 +3,13 @@
 use zgui::style;
 
 style! { pub VirtualListStyle =>
+    // A row is keyed by its index and sits at a place its index decides, so scroll anchoring could
+    // never move the list. With it off, a layout pass does no anchoring work for the list.
     ":scope {
         display: block;
         overflow-y: auto;
         overflow-x: hidden;
+        overflow-anchor: none;
         position: relative;
     }"
     // The two spacers are the container's own padding rather than two extra elements: a box that
@@ -26,5 +29,25 @@ style! { pub VirtualListStyle =>
         height: var(--zui-virtual-row);
         flex: none;
         box-sizing: border-box;
+    }"
+}
+
+style! { pub KeyedVirtualListStyle =>
+    ":scope {
+        display: block;
+        overflow-y: auto;
+        overflow-x: hidden;
+        position: relative;
+    }"
+    ":scope > .zui-keyed-virtual-list__pane {
+        display: flex;
+        flex-direction: column;
+    }"
+    // A row is measured by its border box, so it is a flex container: the margins of what it
+    // holds stay inside it.
+    ":scope > .zui-keyed-virtual-list__pane > * {
+        display: flex;
+        flex-direction: column;
+        flex: none;
     }"
 }

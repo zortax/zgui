@@ -139,6 +139,21 @@ mod tests {
     }
 
     #[test]
+    fn a_shifted_tween_keeps_its_progress_and_lands_shifted() {
+        let mut plain = Tween::new(at(0.0), at(400.0));
+        let mut shifted = plain;
+        plain.advance(Duration::from_millis(60));
+        shifted.advance(Duration::from_millis(60));
+        shifted.shift(at(100.0));
+        let step = Duration::from_millis(16);
+        assert_eq!(
+            shifted.advance(step).to.y.0,
+            plain.advance(step).to.y.0 + 100.0
+        );
+        assert_eq!(shifted.destination(), at(500.0));
+    }
+
+    #[test]
     fn an_overlong_step_does_not_overshoot() {
         let mut tween = Tween::new(at(0.0), at(400.0));
         let step = tween.advance(Duration::from_secs(10));

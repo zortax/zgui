@@ -32,7 +32,7 @@ pub(crate) struct Setup {
     /// What it starts as, when the field owns it.
     pub default_value: Option<String>,
     /// What to show while it is empty.
-    pub placeholder: Option<String>,
+    pub placeholder: Signal<Option<String>, LocalStorage>,
     /// Whether it can be typed into.
     pub disabled: Signal<bool, LocalStorage>,
     /// Whether its value can be changed.
@@ -169,9 +169,11 @@ impl Setup {
         // No value is declared here. A field's value is its own text, the accessibility projection
         // reads it from there, and declaring one would be this component answering a question it
         // deliberately does not hold the answer to.
-        if let Some(text) = &self.placeholder {
-            semantics = semantics.placeholder(text.clone());
-        }
+        let placeholder = self.placeholder;
+        semantics = semantics.step(move |a11y| match placeholder.get() {
+            Some(text) => a11y.placeholder(text),
+            None => a11y,
+        });
         if let Some(text) = &self.label {
             semantics = semantics.label(text.clone());
         }
@@ -192,7 +194,7 @@ impl Setup {
             .state(UiState::REQUIRED, move || required.get())
             .state(UiState::INVALID, move || invalid.get())
             .a11y_from(semantics);
-        placeholder::declared(own, self.placeholder.as_deref())
+        placeholder::declared(own, self.placeholder)
     }
 }
 

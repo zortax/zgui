@@ -1356,8 +1356,44 @@ impl Drop for Runtime {
     }
 }
 
+/// The platform's calls, each run inside the poll context the reactive runtime has installed.
+///
+/// Listeners, timers, view builds and close callbacks all run under these calls. A backend that
+/// installs a context, such as an async runtime, is then entered for application code as well as
+/// for the task pool.
 impl AppHandler for Runtime {
     fn surfaces_available(&mut self, cx: &dyn PlatformCx) {
+        zgui_reactive::in_poll_context(|| self.on_surfaces_available(cx));
+    }
+
+    fn surfaces_lost(&mut self, cx: &dyn PlatformCx) {
+        zgui_reactive::in_poll_context(|| self.on_surfaces_lost(cx));
+    }
+
+    fn surface_event(&mut self, cx: &dyn PlatformCx, surface: SurfaceId, event: SurfaceEvent) {
+        zgui_reactive::in_poll_context(|| self.on_surface_event(cx, surface, event));
+    }
+
+    fn wake(&mut self, cx: &dyn PlatformCx, reason: WakeReason) {
+        zgui_reactive::in_poll_context(|| self.on_wake(cx, reason));
+    }
+
+    fn idle(&mut self, cx: &dyn PlatformCx) -> IdlePolicy {
+        zgui_reactive::in_poll_context(|| self.on_idle(cx))
+    }
+
+    fn deadline_reached(&mut self, cx: &dyn PlatformCx) {
+        zgui_reactive::in_poll_context(|| self.on_deadline_reached(cx));
+    }
+
+    fn shutting_down(&mut self, cx: &dyn PlatformCx) {
+        zgui_reactive::in_poll_context(|| self.on_shutting_down(cx));
+    }
+}
+
+impl Runtime {
+    /// The body of [`AppHandler::surfaces_available`].
+    fn on_surfaces_available(&mut self, cx: &dyn PlatformCx) {
         // Installed before anything else: a clock read from two places is two clocks, and the
         // wake edge has to exist before the first effect is created or work that becomes ready
         // between frames is queued with nothing to ask for the frame that would poll it.
@@ -1398,7 +1434,8 @@ impl AppHandler for Runtime {
         self.apply_menu(cx);
     }
 
-    fn surfaces_lost(&mut self, _cx: &dyn PlatformCx) {
+    /// The body of [`AppHandler::surfaces_lost`].
+    fn on_surfaces_lost(&mut self, _cx: &dyn PlatformCx) {
         // The surfaces are gone, not the windows: what the application asked for is kept so that
         // the next `surfaces_available` opens all of it again. A suspend is not a close, and
         // applying the exit policy here would stop an application that is only in the background.
@@ -1412,7 +1449,8 @@ impl AppHandler for Runtime {
         }
     }
 
-    fn surface_event(&mut self, cx: &dyn PlatformCx, surface: SurfaceId, event: SurfaceEvent) {
+    /// The body of [`AppHandler::surface_event`].
+    fn on_surface_event(&mut self, cx: &dyn PlatformCx, surface: SurfaceId, event: SurfaceEvent) {
         let mut fired = Vec::new();
         match event {
             SurfaceEvent::RedrawRequested => {
@@ -1510,7 +1548,8 @@ impl AppHandler for Runtime {
         }
     }
 
-    fn wake(&mut self, cx: &dyn PlatformCx, reason: WakeReason) {
+    /// The body of [`AppHandler::wake`].
+    fn on_wake(&mut self, cx: &dyn PlatformCx, reason: WakeReason) {
         match reason {
             // Something asked for a window, or for the application to stop. Nothing else here can
             // carry that out: a surface is made from a platform context, and this is one.
@@ -1618,7 +1657,8 @@ impl AppHandler for Runtime {
         }
     }
 
-    fn idle(&mut self, cx: &dyn PlatformCx) -> IdlePolicy {
+    /// The body of [`AppHandler::idle`].
+    fn on_idle(&mut self, cx: &dyn PlatformCx) -> IdlePolicy {
         let now = cx.clock().now();
         let mut policy = IdlePolicy::Block;
         self.parked.clear();
@@ -1646,7 +1686,8 @@ impl AppHandler for Runtime {
         policy
     }
 
-    fn deadline_reached(&mut self, cx: &dyn PlatformCx) {
+    /// The body of [`AppHandler::deadline_reached`].
+    fn on_deadline_reached(&mut self, cx: &dyn PlatformCx) {
         // The edge without which a parked deadline produces no frame at all. Reaching a deadline
         // draws nothing by itself: the loop wakes, this runs, and the surfaces whose deadline has
         // passed — and no others — are asked for the frame that services it.
@@ -1679,7 +1720,8 @@ impl AppHandler for Runtime {
         }
     }
 
-    fn shutting_down(&mut self, _cx: &dyn PlatformCx) {
+    /// The body of [`AppHandler::shutting_down`].
+    fn on_shutting_down(&mut self, _cx: &dyn PlatformCx) {
         // Before the windows close, so what the callbacks read is still there.
         let hooks = self.hooks.clone();
         self.scope.with(|| {

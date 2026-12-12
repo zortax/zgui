@@ -14,12 +14,17 @@
 //! With nothing installed the pool is polled directly, which is the whole cost of the seam for an
 //! application that never installs one.
 //!
+//! [`in_poll_context`] enters the same context for other UI-thread work, such as the listeners a
+//! frame dispatches, so a listener can use the runtime as a task does.
+//!
 //! [`flush`]: crate::flush
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 /// A runtime context the reactive task pool should be polled inside.
+///
+/// [`in_poll_context`] enters it for other UI-thread work too.
 ///
 /// The implementation is expected to enter whatever ambient state its futures need, call `poll`
 /// exactly once, and leave. It must not poll more than once, and must not swallow a panic: a task
@@ -40,6 +45,26 @@ thread_local! {
 /// Installing a second context replaces the first.
 pub fn set_poll_context(context: Rc<dyn PollContext>) {
     CONTEXT.with_borrow_mut(|installed| *installed = Some(context));
+}
+
+/// Runs `run` inside this thread's installed poll context, or directly if there is none.
+///
+/// For UI-thread work outside the task pool that runs application code: event listeners, timers and
+/// view builds. That code then reaches the same runtime as a UI-thread task. Entering inside an
+/// entered context is allowed.
+///
+/// # Panics
+///
+/// Panics if the installed context returns without calling the closure it was given.
+pub fn in_poll_context<R>(run: impl FnOnce() -> R) -> R {
+    let mut run = Some(run);
+    let mut result = None;
+    enter(|| {
+        if let Some(run) = run.take() {
+            result = Some(run());
+        }
+    });
+    result.expect("the poll context calls what it is given exactly once")
 }
 
 /// Runs `poll` inside the installed context, or directly if there is none.

@@ -20,7 +20,8 @@
 //! | [`text`] | spacing, wrapping and alignment |
 //! | [`color`] | the one conversion into the colour type the rest of the tree draws with |
 //! | [`ui`] | what the pointer and the caret interact with |
-//! | [`scrollbar`] | the scrollbar properties, renamed to custom properties before a parse |
+//! | [`renamed`] | the properties renamed to custom properties before a parse |
+//! | [`scrollbar`] | the scrollbar properties |
 
 pub mod align;
 pub mod border;
@@ -34,6 +35,7 @@ pub mod grid;
 pub mod image;
 pub mod length;
 pub mod list;
+pub mod renamed;
 pub mod scrollbar;
 pub mod size;
 pub mod text;

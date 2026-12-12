@@ -89,10 +89,9 @@ pub fn AnchoredSurface(
     children: ChildrenFn,
 ) -> impl IntoView {
     install_stylesheet(SHEET, OverlayStyle::CSS);
-    // Read before it is published, because what this surface is raised to is decided by whatever
-    // it was opened from, and what it publishes is where it ended up.
+    // What this surface is raised to is decided by whatever it was opened from. `Elevated`
+    // publishes where it ended up to the content.
     let at = SurfaceElevation::raise(layer);
-    at.publish();
     let open = state.open_signal();
     let dismiss = UnsyncCallback::new(move |_reason: DismissReason| state.close());
     // Held rather than moved: the surface is rebuilt every time it re-opens, and a bundle a

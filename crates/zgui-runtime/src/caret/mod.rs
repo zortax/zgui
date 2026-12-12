@@ -207,6 +207,34 @@ impl HighlightSource for Plan {
     }
 }
 
+/// Two plans drawn together, such as a field's caret and a selection in plain text.
+#[derive(Clone, Copy, Debug)]
+pub struct Layered<'a>(pub &'a Plan, pub &'a Plan);
+
+impl HighlightSource for Layered<'_> {
+    fn fingerprint(&self, owner: zgui_dom::side::BoxKey, paragraph: ParagraphId, line: u16) -> u64 {
+        let first = HighlightSource::fingerprint(self.0, owner, paragraph, line);
+        let second = HighlightSource::fingerprint(self.1, owner, paragraph, line);
+        match (first, second) {
+            (0, only) | (only, 0) => only,
+            (first, second) => (first.rotate_left(29) ^ second) | 1,
+        }
+    }
+
+    fn visit_line(
+        &self,
+        owner: zgui_dom::side::BoxKey,
+        paragraph: ParagraphId,
+        line: u16,
+        request: HighlightRequest,
+        visit: &mut dyn FnMut(Highlight),
+    ) {
+        self.0
+            .visit_line(owner, paragraph, line, request, &mut *visit);
+        self.1.visit_line(owner, paragraph, line, request, visit);
+    }
+}
+
 /// Everything a window knows about its own caret between frames.
 #[derive(Debug, Default)]
 pub struct Carets {

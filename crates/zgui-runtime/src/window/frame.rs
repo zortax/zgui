@@ -1433,6 +1433,8 @@ impl Window {
         let surface = self.surface.size();
         let width = surface.width.0;
         let height = surface.height.0;
+        // Read from the layout the pass is about to replace.
+        let anchored = self.choose_scroll_anchors();
         let relaid_out = {
             let mut layout = self.layout.borrow_mut();
             let mut text = self.text.borrow_mut();
@@ -1477,6 +1479,9 @@ impl Window {
         // clear of its own scrollport, which for the document's own scroll container is a window
         // with nothing in it. Skipped entirely when no pass ran, because then no extent moved.
         if relaid_out {
+            // Before the clamp, so a container whose content shrank above the scrollport follows
+            // it rather than being clamped first and moved after.
+            self.follow_scroll_anchors(&anchored);
             self.clamp_scroll_to_content();
         }
         // After the clamp, so a scroll is measured against the extents this pass produced, and
@@ -1763,6 +1768,7 @@ impl Window {
             // for those marks were absorbed under.
             let placements = self.host.placements();
             let overlay_alpha = crate::window::scroll::overlay::Planned(&self.overlay);
+            let highlights = crate::caret::Layered(self.carets.plan(), self.plain_marks.plan());
             let input = PaintInput {
                 overlay_alpha: &overlay_alpha,
                 scale: self.scale,
@@ -1770,7 +1776,7 @@ impl Window {
                 glyphs: &content,
                 glyph_placements: &content,
                 placements: Some(&placements),
-                highlights: self.carets.plan(),
+                highlights: &highlights,
                 replaced: &content,
                 vectors: &vectors,
                 vector_masks: &content,

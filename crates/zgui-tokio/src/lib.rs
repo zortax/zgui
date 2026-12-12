@@ -42,6 +42,9 @@
 //! # }
 //! ```
 //!
+//! **Listeners run inside the runtime too.** The frame loop enters the same context around event
+//! listeners, timers and view builds, so `tokio::spawn` works in an event handler.
+//!
 //! The cost of that convenience is that awaiting something slow on the UI thread is now easy to do
 //! by accident, and it holds the frame exactly as any other slow poll would. The rule does not
 //! change: *waiting* on the UI thread is free, *working* on it is not. A request whose response

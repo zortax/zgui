@@ -32,11 +32,33 @@ impl Window {
     /// Computes this frame's caret and selection, and damages whatever that moved.
     pub(crate) fn plan_caret(&mut self, now: Instant) {
         let (plan, drawn) = self.caret_plan(now);
+        let drawn_before = self.carets.drawn().len();
+        let owed = self.carets.install(plan, drawn);
+        self.damage_marks(owed, drawn_before);
+
+        self.drop_plain_selection_that_went();
+        let (plan, drawn) = self.plain_plan();
+        let drawn_before = self.plain_marks.drawn().len();
+        let owed = self.plain_marks.install(plan, drawn);
+        self.damage_marks(owed, drawn_before);
+        // Where an input method should put its candidate window is a reading of the plan that was
+        // just installed, so it is answered here rather than where the caret was asked to move.
+        // Answering it at the keystroke reports the rectangle the *previous* frame planned — a
+        // candidate window one character behind the text being composed — and answering it when
+        // the surface hands the keyboard back reports no rectangle at all, because the frame that
+        // plans one has not run yet. The surface is told only when the answer really changed.
+        //
+        // This reports the full text input state. A field that gets focus before it has a box
+        // cannot enable text input when focus moves, and this is the first moment it can.
+        self.report_text_input();
+    }
+
+    /// Damages the rectangles a new plan owes, of which the first `drawn_before` are the last
+    /// frame's.
+    fn damage_marks(&mut self, owed: Vec<Rect<DevicePx, Device>>, drawn_before: usize) {
         // The marks the last frame drew come first in what is owed. They are pixels of the drawn
         // frame and the rest are this frame's, which tells a scroll that moves composed pixels
         // which of the two to move.
-        let drawn_before = self.carets.drawn().len();
-        let owed = self.carets.install(plan, drawn);
         for (index, rect) in owed.into_iter().enumerate() {
             if rect.is_empty() {
                 continue;
@@ -49,16 +71,47 @@ impl Window {
                 self.damage_after_layout.absorb(rect);
             }
         }
-        // Where an input method should put its candidate window is a reading of the plan that was
-        // just installed, so it is answered here rather than where the caret was asked to move.
-        // Answering it at the keystroke reports the rectangle the *previous* frame planned — a
-        // candidate window one character behind the text being composed — and answering it when
-        // the surface hands the keyboard back reports no rectangle at all, because the frame that
-        // plans one has not run yet. The surface is told only when the answer really changed.
-        //
-        // This reports the full text input state. A field that gets focus before it has a box
-        // cannot enable text input when focus moves, and this is the first moment it can.
-        self.report_text_input();
+    }
+
+    /// This frame's plan for the selection in plain text, and the absolute rectangles it will
+    /// draw.
+    ///
+    /// The bands take the colour of the paragraph's text, the same as a field's selection.
+    fn plain_plan(&self) -> (Plan, Vec<Rect<DevicePx, Device>>) {
+        let Some(selection) = self.plain_selection else {
+            return (Plan::empty(), Vec::new());
+        };
+        if selection.range().is_empty() {
+            return (Plan::empty(), Vec::new());
+        }
+        let layout = self.layout.borrow();
+        let text = self.text.borrow();
+        let Some(located) = Located::of(&layout, &*text, selection.root) else {
+            return (Plan::empty(), Vec::new());
+        };
+        let Some(box_) = crate::caret::place::text_box(&layout, selection.root) else {
+            return (Plan::empty(), Vec::new());
+        };
+        let element = layout
+            .boxes_of(selection.root)
+            .first()
+            .copied()
+            .unwrap_or(box_);
+        let style = &layout.node(element).style;
+        let color = zgui_css::values::color::to_color(zgui_css::values::color::current(style));
+        let plan = plan_for(
+            &located,
+            zgui_edit::Selection {
+                anchor: selection.anchor,
+                focus: selection.focus,
+                affinity: selection.affinity,
+            },
+            color,
+            self.scale,
+            false,
+        );
+        let drawn = self.absolute_rects(&layout, box_, &plan);
+        (plan, drawn)
     }
 
     /// This frame's plan, and the absolute rectangles it will draw.

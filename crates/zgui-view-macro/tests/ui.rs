@@ -195,9 +195,9 @@ const GAINED: &[(&str, &str)] = &[
 
 /// The control flow the keywords refuse, each with the fixture that asserts what it is told.
 ///
-/// A keyword is safe because the head it takes is a closure by token rather than by type, so the
-/// spelling that reads its collection or its condition once has no way of being written. These
-/// rows are what that costs and what each mistake is given in exchange.
+/// A keyword is safe because the head it takes must be a closure: by its tokens, or by its type
+/// when it is a name, a field or a call. These rows are what that costs and what each mistake is
+/// given in exchange.
 const FLOW: &[(&str, &str)] = &[
     ("a collection read once", "flow_collection_read_once"),
     (
@@ -246,6 +246,7 @@ const HAZARDS: &[&str] = &["adjacent_braced_sibling", "doubled_brace"];
 /// bundle, a state binding and a typed listener.
 const SHAPES: &[&str] = &[
     "button",
+    "flow_heads_are_named_closures",
     "listener_bound_to_a_name",
     "cut_pass_a11y_role",
     "cut_pass_state_closure",

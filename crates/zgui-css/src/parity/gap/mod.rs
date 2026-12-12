@@ -6,6 +6,7 @@
 //! that has quietly become untrue is a test failure rather than stale prose.
 
 pub mod inherited_svg;
+pub mod overflow_anchor;
 pub mod rows;
 pub mod scrollbar_gutter;
 pub mod text_decoration;

@@ -62,8 +62,10 @@ pub fn Textarea(
     #[prop(optional)]
     on_change: Option<UnsyncCallback<String>>,
     /// What to show while it is empty.
-    #[prop(into, optional)]
-    placeholder: Option<String>,
+    ///
+    /// Takes text, an `Option`, or a signal for text that changes.
+    #[prop(into, default = Signal::stored_local(None))]
+    placeholder: Signal<Option<String>, LocalStorage>,
     /// Whether it can be typed into.
     #[prop(into, default = Signal::stored_local(false))]
     disabled: Signal<bool, LocalStorage>,
