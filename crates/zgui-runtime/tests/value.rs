@@ -18,8 +18,8 @@ use std::rc::Rc;
 use zgui_platform::SurfaceEvent;
 use zgui_view::{BuildCx, EventCx, IntoView, NodeRef, View, ViewHost, events};
 use zgui_vocab::{
-    EventKind, ImeEvent, Key, KeyCode, KeyEvent, KeyState, Modifiers, NamedKey, PhysicalKey,
-    Timestamp, ValueChange,
+    Deletion, EditCause, EventKind, ImeEvent, Insertion, Key, KeyCode, KeyEvent, KeyState,
+    Modifiers, NamedKey, PhysicalKey, TextChange, TextEdit, Timestamp, ValueChange,
 };
 
 /// The sheet the fixture is styled by.
@@ -215,9 +215,69 @@ fn scripted(content: &'static str, refuse: &'static str) -> Script {
 /// The provisional and settled changes seen at the field, as `(value, selection)` pairs.
 fn inputs(seen: Vec<Seen>) -> Vec<(String, core::ops::Range<usize>)> {
     seen.into_iter()
-        .filter(|seen| seen.kind == ValueChange::Input)
+        .filter(|seen| matches!(seen.kind, ValueChange::Input(_)))
         .map(|seen| (seen.value, seen.selection))
         .collect()
+}
+
+/// The edit of each provisional change.
+fn edits(seen: Vec<Seen>) -> Vec<TextEdit> {
+    seen.into_iter()
+        .filter_map(|seen| seen.kind.edit().cloned())
+        .collect()
+}
+
+#[test]
+fn an_edit_announces_its_cause_and_the_range_it_replaced() {
+    let mut script = scripted("ab", "");
+    script.press(letter("z"));
+    assert_eq!(
+        edits(script.drain_on_field()),
+        vec![TextEdit {
+            cause: EditCause::Insert(Insertion::Typed),
+            change: TextChange::new(0, 0, 1),
+            composing: false,
+        }]
+    );
+
+    script.press_named(NamedKey::Backspace, KeyCode::Backspace);
+    assert_eq!(
+        edits(script.drain_on_field()),
+        vec![TextEdit {
+            cause: EditCause::Delete(Deletion::Backward),
+            change: TextChange::new(0, 1, 0),
+            composing: false,
+        }]
+    );
+}
+
+#[test]
+fn provisional_text_is_announced_as_composing_and_the_commit_is_not() {
+    let composition = EditCause::Insert(Insertion::Composition);
+    let mut script = scripted("ab", "");
+    script.ime(ImeEvent::Enabled);
+    script.ime(ImeEvent::Preedit {
+        text: "に".into(),
+        cursor: None,
+    });
+    assert_eq!(
+        edits(script.drain_on_field()),
+        vec![TextEdit {
+            cause: composition,
+            change: TextChange::new(0, 0, 3),
+            composing: true,
+        }]
+    );
+
+    script.ime(ImeEvent::Commit("日".into()));
+    assert_eq!(
+        edits(script.drain_on_field()),
+        vec![TextEdit {
+            cause: composition,
+            change: TextChange::new(0, 3, 3),
+            composing: false,
+        }]
+    );
 }
 
 #[test]

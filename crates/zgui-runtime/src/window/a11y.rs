@@ -235,7 +235,8 @@ impl Window {
 
     /// Dispatches a settled value change, which is the event a control's own handler already reads.
     fn dispatch_value(&mut self, node: zgui_dom::NodeKey, value: String, timestamp: Timestamp) {
-        let payload = Payload::Value(ValueEvent::new(value, ValueChange::Committed));
+        let event = ValueEvent::new(value, ValueChange::Committed);
+        let payload = Payload::Value(event);
         self.dispatch_synthetic(node, EventKind::Change, payload, timestamp);
     }
 }

@@ -532,10 +532,9 @@ impl Window {
         // method is showing *is* what the field holds right now, and a value bound to it that
         // ignored composition would jump from the old text to the committed one with nothing in
         // between.
-        if let Some(value) = edited.value {
-            self.report_input(node, value, edited.selection, timestamp);
-        }
-        edited.handled
+        let handled = edited.handled;
+        self.report_input(node, edited, timestamp);
+        handled
     }
 
     /// Types clipboard text into an element, as the answer to a paste it asked for.
@@ -557,9 +556,7 @@ impl Window {
             self.carets.restart(self.clock.now());
             self.report_caret();
         }
-        if let Some(value) = edited.value {
-            self.report_input(node, value, edited.selection, timestamp);
-        }
+        self.report_input(node, edited, timestamp);
     }
 
     /// The vertical motion a key press asks for, or nothing when it asks for none.
