@@ -56,11 +56,17 @@ fn send_completed_event(env: &mut JNIEnv, host: &JObject, event: JObject) {
     let service = env.new_string("accessibility").unwrap();
     let manager = env.call_method(&context, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[(&service).into()]).unwrap().l().unwrap();
     if !env.call_method(&manager, "isEnabled", "()Z", &[]).unwrap().z().unwrap() { return; }
-    let parent = env
+    // A detached host has no parent to send through: drop the event instead of panicking.
+    let parent = match env
         .call_method(host, "getParent", "()Landroid/view/ViewParent;", &[])
-        .unwrap()
-        .l()
-        .unwrap();
+        .and_then(|value| value.l())
+    {
+        Ok(parent) if !parent.is_null() => parent,
+        _ => {
+            let _ = env.exception_clear();
+            return;
+        }
+    };
     if env.call_method(
         &parent,
         "requestSendAccessibilityEvent",
