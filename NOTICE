@@ -21,6 +21,11 @@ project (https://github.com/microsoft/terminal), Copyright (c) Microsoft
 Corporation, licensed under the MIT License. The gamma-correction ratio table
 used when rendering text is derived from that work and has been modified.
 
+This product also includes software developed as part of the Rune project
+(https://github.com/anomalyco/rune), Copyright (c) 2026 Anomaly, licensed under
+the MIT License. The COLR v1 colour glyph painter is derived from that work and
+has been modified.
+
 ## Derived files
 
 Every file below carries a `DERIVED-FROM:` header naming its origin and licence.

@@ -1,4 +1,5 @@
-// DERIVED-FROM: the Rune project, crates/rune-text/src/raster/colr.rs (MIT)
+// DERIVED-FROM: the Rune project, crates/rune-text-raster/src/raster/colr.rs (MIT)
+// Copyright (c) 2026 Anomaly.
 // The COLR v1 painter below is adapted from that work, which is licensed under the MIT License,
 // and has been modified for this crate's glyph keys, tile placement and straight-alpha output.
 
@@ -24,6 +25,9 @@ use zgui_text::{GlyphFormat, GlyphImage, GlyphKey};
 
 /// The longest edge, in pixels, a colour tile may have, which bounds a corrupt clip box.
 const MAX_EDGE: i32 = 1024;
+
+/// How many samples of a gradient's colour line one fill takes.
+const LUT: usize = 256;
 
 /// Paints `key`'s glyph from `font`'s COLR v1 graph, or nothing when the face has no v1 base glyph.
 ///
@@ -168,26 +172,34 @@ impl Palette<'_> {
         [red, green, blue, record_alpha * alpha]
     }
 
-    /// The colour line at `t`, premultiplied and interpolated premultiplied, as Skia does, so a stop
-    /// that goes transparent does not darken what it crosses.
+    /// The colour line at `t`, premultiplied.
+    ///
+    /// The CPAL table's rules ask to interpolate premultiplied in linear light. This interpolates
+    /// straight, encoded sRGB values instead, as Skia and FreeType do, because colour fonts are
+    /// drawn and checked against those.
     fn stop(&self, stops: &[ColorStop], extend: Extend, t: f32) -> [f32; 4] {
         let t = extend_t(extend, t);
-        let at = |stop: &ColorStop| premul(self.color(stop.palette_index, stop.alpha));
+        let at = |stop: &ColorStop| self.color(stop.palette_index, stop.alpha);
         let (Some(first), Some(last)) = (stops.first(), stops.last()) else {
             return [0.0; 4];
         };
+        // Stops can share an offset to make a hard edge: before the edge is the first of them,
+        // after it the last.
         if t <= first.offset {
-            return at(first);
+            return premul(at(first));
+        }
+        if t >= last.offset {
+            return premul(at(last));
         }
         for pair in stops.windows(2) {
             let (a, b) = (&pair[0], &pair[1]);
             if t <= b.offset {
                 let k = (t - a.offset) / (b.offset - a.offset).max(1e-6);
                 let (pa, pb) = (at(a), at(b));
-                return [0, 1, 2, 3].map(|i| pa[i] + (pb[i] - pa[i]) * k);
+                return premul([0, 1, 2, 3].map(|i| pa[i] + (pb[i] - pa[i]) * k));
             }
         }
-        at(last)
+        premul(at(last))
     }
 }
 
@@ -407,7 +419,7 @@ fn shade_line(
     layer: &mut [[f32; 4]],
     w: usize,
     clip: &Clip,
-    lut: &[[f32; 4]; 64],
+    lut: &[[f32; 4]; LUT],
     extend: Extend,
     mut line: impl FnMut(f32, f32, &mut [f32]),
 ) {
@@ -424,7 +436,8 @@ fn shade_line(
             if m <= 0.0 || t.is_nan() {
                 continue;
             }
-            blend(d, lut[(extend_t(extend, t) * 63.0 + 0.5) as usize], m);
+            let i = (extend_t(extend, t) * (LUT - 1) as f32 + 0.5) as usize;
+            blend(d, lut[i], m);
         }
     }
 }
@@ -450,11 +463,11 @@ fn fill_brush(
     inv: &Transform,
     brush: &Brush<'_>,
 ) {
-    // A gradient's colour line, sampled once per fill in 64 steps: finer than one step a pixel at
-    // emoji sizes, and a quarter of the setup 256 would cost.
+    // A gradient's colour line, sampled once per fill in LUT steps. Fewer steps show as bands
+    // and moiré across a large glyph.
     let line = |stops: &[ColorStop]| {
-        std::array::from_fn::<[f32; 4], 64, _>(|i| {
-            palette.stop(stops, Extend::Pad, i as f32 / 63.0)
+        std::array::from_fn::<[f32; 4], LUT, _>(|i| {
+            palette.stop(stops, Extend::Pad, i as f32 / (LUT - 1) as f32)
         })
     };
     match *brush {
@@ -543,20 +556,31 @@ fn fill_brush(
             color_stops,
             extend,
         } => {
-            let span = end_angle - start_angle;
             shade_line(layer, w, clip, &line(color_stops), extend, |x0, y, ts| {
                 for (i, t) in ts.iter_mut().enumerate() {
                     let p = apply(inv, x0 + i as f32, y);
                     // Clockwise degrees in font space, y up, as skrifa hands them over.
                     let angle = (-(p.1 - c0.y).atan2(p.0 - c0.x).to_degrees()).rem_euclid(360.0);
-                    *t = if span.abs() > 1e-6 {
-                        (angle - start_angle) / span
-                    } else {
-                        0.0
-                    };
+                    *t = sweep_t(angle, start_angle, end_angle);
                 }
             });
         }
+    }
+}
+
+/// Where on the colour line a sweep from `start` to `end` puts `angle`.
+///
+/// A sweep with no span is a hard edge at `start`: the first colour before it and the last after
+/// it. skrifa hands one over only with the pad extend, for equal angles or for stops that all
+/// share an offset.
+fn sweep_t(angle: f32, start: f32, end: f32) -> f32 {
+    let span = end - start;
+    if span.abs() > 1e-6 {
+        (angle - start) / span
+    } else if angle < start {
+        0.0
+    } else {
+        1.0
     }
 }
 
@@ -577,8 +601,6 @@ fn premul(c: [f32; 4]) -> [f32; 4] {
 }
 
 /// Composites `src` over `dst` with `mode`, both premultiplied.
-///
-/// The non-separable HSL modes do not appear in emoji faces and fall back to source over.
 fn composite(mode: CompositeMode, src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
     let (sa, da) = (src[3], dst[3]);
     let over = |i: usize| src[i] + dst[i] * (1.0 - sa);
@@ -616,8 +638,74 @@ fn composite(mode: CompositeMode, src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
         CompositeMode::SoftLight => separable(soft_light, src, dst),
         CompositeMode::Difference => separable(|cb, cs| (cb - cs).abs(), src, dst),
         CompositeMode::Exclusion => separable(|cb, cs| cb + cs - 2.0 * cb * cs, src, dst),
+        CompositeMode::HslHue => {
+            non_separable(|cb, cs| set_lum(set_sat(cs, sat(cb)), lum(cb)), src, dst)
+        }
+        CompositeMode::HslSaturation => {
+            non_separable(|cb, cs| set_lum(set_sat(cb, sat(cs)), lum(cb)), src, dst)
+        }
+        CompositeMode::HslColor => non_separable(|cb, cs| set_lum(cs, lum(cb)), src, dst),
+        CompositeMode::HslLuminosity => non_separable(|cb, cs| set_lum(cb, lum(cs)), src, dst),
         _ => [over(0), over(1), over(2), over(3)],
     }
+}
+
+/// A non-separable blend mode over the whole colour, both straight and in 0..1.
+///
+/// Composites the result as [`separable`] does.
+fn non_separable(
+    b: impl Fn([f32; 3], [f32; 3]) -> [f32; 3],
+    src: [f32; 4],
+    dst: [f32; 4],
+) -> [f32; 4] {
+    let (sa, da) = (src[3], dst[3]);
+    let straight = |c: [f32; 4], a: f32| [0, 1, 2].map(|i| if a > 0.0 { c[i] / a } else { 0.0 });
+    let blended = b(straight(dst, da), straight(src, sa));
+    let mut out = [0.0; 4];
+    for i in 0..3 {
+        out[i] = src[i] * (1.0 - da) + dst[i] * (1.0 - sa) + sa * da * blended[i];
+    }
+    out[3] = sa + da - sa * da;
+    out
+}
+
+/// W3C `Lum`: the luminosity of a colour.
+fn lum(c: [f32; 3]) -> f32 {
+    0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+}
+
+/// W3C `SetLum`: `c` moved to luminosity `l`, then brought back into 0..1 with its hue kept.
+fn set_lum(c: [f32; 3], l: f32) -> [f32; 3] {
+    let d = l - lum(c);
+    let c = c.map(|v| v + d);
+    let l = lum(c);
+    let (n, x) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+    let mut c = c;
+    if n < 0.0 {
+        c = c.map(|v| l + (v - l) * l / (l - n));
+    }
+    if x > 1.0 {
+        c = c.map(|v| l + (v - l) * (1.0 - l) / (x - l));
+    }
+    c
+}
+
+/// W3C `Sat`: the saturation of a colour.
+fn sat(c: [f32; 3]) -> f32 {
+    c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])
+}
+
+/// W3C `SetSat`: `c` with saturation `s` and the order of its channels kept.
+fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
+    let mut order = [0, 1, 2];
+    order.sort_by(|&a, &b| c[a].total_cmp(&c[b]));
+    let [min, mid, max] = order;
+    let mut out = [0.0; 3];
+    if c[max] > c[min] {
+        out[mid] = (c[mid] - c[min]) * s / (c[max] - c[min]);
+        out[max] = s;
+    }
+    out
 }
 
 /// A separable blend mode over one colour channel, both straight and in 0..1.
@@ -783,5 +871,115 @@ impl ColorPainter for Painter<'_> {
         for (d, s) in under.iter_mut().zip(&top) {
             *d = composite(mode, *s, *d);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skrifa::raw::tables::cpal::ColorRecord;
+
+    const RED: ColorRecord = ColorRecord {
+        blue: 0,
+        green: 0,
+        red: 255,
+        alpha: 255,
+    };
+    const BLUE: ColorRecord = ColorRecord {
+        blue: 255,
+        green: 0,
+        red: 0,
+        alpha: 255,
+    };
+
+    fn stop(offset: f32, palette_index: u16) -> ColorStop {
+        ColorStop {
+            offset,
+            palette_index,
+            alpha: 1.0,
+        }
+    }
+
+    fn near(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4)
+    }
+
+    #[test]
+    fn a_sweep_with_no_span_is_a_hard_edge() {
+        assert_eq!(sweep_t(10.0, 90.0, 90.0), 0.0);
+        assert_eq!(sweep_t(90.0, 90.0, 90.0), 1.0);
+        assert_eq!(sweep_t(300.0, 90.0, 90.0), 1.0);
+        assert_eq!(sweep_t(135.0, 90.0, 180.0), 0.5);
+    }
+
+    #[test]
+    fn stops_that_share_an_offset_end_on_the_last() {
+        let records = [RED, BLUE];
+        let palette = Palette {
+            records: &records,
+            first: 0,
+        };
+        // skrifa's form of a padded sweep whose stops all share one offset.
+        let stops = [stop(0.0, 0), stop(1.0, 0), stop(1.0, 1)];
+        assert!(near(
+            palette.stop(&stops, Extend::Pad, 0.0),
+            [1.0, 0.0, 0.0, 1.0]
+        ));
+        assert!(near(
+            palette.stop(&stops, Extend::Pad, 1.0),
+            [0.0, 0.0, 1.0, 1.0]
+        ));
+        let edge = [stop(0.0, 0), stop(0.5, 0), stop(0.5, 1), stop(1.0, 1)];
+        assert!(near(
+            palette.stop(&edge, Extend::Pad, 0.4),
+            [1.0, 0.0, 0.0, 1.0]
+        ));
+        assert!(near(
+            palette.stop(&edge, Extend::Pad, 0.6),
+            [0.0, 0.0, 1.0, 1.0]
+        ));
+    }
+
+    #[test]
+    fn stops_interpolate_straight() {
+        let records = [RED, BLUE];
+        let palette = Palette {
+            records: &records,
+            first: 0,
+        };
+        let stops = [
+            stop(0.0, 0),
+            ColorStop {
+                offset: 1.0,
+                palette_index: 1,
+                alpha: 0.0,
+            },
+        ];
+        // Halfway, the straight colour is half red and half blue, at half alpha.
+        assert!(near(
+            palette.stop(&stops, Extend::Pad, 0.5),
+            [0.25, 0.0, 0.25, 0.5]
+        ));
+    }
+
+    #[test]
+    fn hsl_modes_take_each_component_from_the_right_layer() {
+        let (src, dst) = ([0.0, 0.0, 1.0, 1.0], [1.0, 0.0, 0.0, 1.0]);
+        // Luminosity of the blue source on the red backdrop keeps red's hue at blue's luminosity.
+        let out = composite(CompositeMode::HslLuminosity, src, dst);
+        assert!((lum([out[0], out[1], out[2]]) - lum([0.0, 0.0, 1.0])).abs() < 1e-4);
+        assert!(out[0] > out[1] && out[0] > out[2]);
+        // Hue and colour of the blue source on the red backdrop keep red's luminosity.
+        for mode in [CompositeMode::HslHue, CompositeMode::HslColor] {
+            let out = composite(mode, src, dst);
+            assert!((lum([out[0], out[1], out[2]]) - lum([1.0, 0.0, 0.0])).abs() < 1e-4);
+            assert!(out[2] > out[0] && out[2] > out[1]);
+        }
+        // A grey source has no saturation to give.
+        let out = composite(CompositeMode::HslSaturation, [0.5, 0.5, 0.5, 1.0], dst);
+        assert!(near(out, [0.3, 0.3, 0.3, 1.0]));
+        // Where only one layer has coverage, it shows through unblended.
+        let out = composite(CompositeMode::HslHue, src, [0.0; 4]);
+        assert!(near(out, src));
     }
 }

@@ -632,6 +632,8 @@ fn a_colour_v1_glyph_paints_from_its_paint_graph() {
     let face = fonts
         .register(data, None)
         .expect("the colour face registers")[0];
+    // Shaping keys a face's glyphs as colour on this flag.
+    assert!(fonts.face(face).expect("described").has_color);
     let raster = Rasteriser::new(fonts);
 
     let key = GlyphKey::new(
