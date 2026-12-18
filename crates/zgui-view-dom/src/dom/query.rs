@@ -38,15 +38,14 @@ impl DocumentDom {
             .collect()
     }
 
-    /// The value of one of `node`'s attributes.
+    /// The value of one of `node`'s attributes, `id` and `class` included.
     pub fn attribute(&self, node: NodeId, name: AttrName) -> Option<String> {
         let document = self.document();
         let index = id::resolve(&document, node);
         document
             .node(index)
-            .attrs()
-            .find(|attr| attr.name == name)
-            .map(|attr| attr.value.as_str().to_owned())
+            .attr_text(name.as_str())
+            .map(std::borrow::Cow::into_owned)
     }
 
     /// The interaction state of `node`.
