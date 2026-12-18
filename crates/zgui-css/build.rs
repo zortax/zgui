@@ -23,6 +23,8 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=build/json.rs");
 
+    // No `rerun-if-changed` for the list: the engine declares `links`, so cargo runs this script
+    // again each time the engine's own build script runs.
     let source = source_path();
     let text = fs::read_to_string(&source).unwrap_or_else(|error| {
         panic!(
