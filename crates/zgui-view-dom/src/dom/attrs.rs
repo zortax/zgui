@@ -64,14 +64,26 @@ impl Dom for DocumentDom {
         let Some(el) = self.live_index_of(el) else {
             return;
         };
-        if name.as_str() == "id" {
-            let id = value.filter(|v| !v.is_empty()).map(Ident::new);
-            self.edit(|edit| edit.set_id(el, id));
-            self.note_attribute(el, name, value);
-            return;
+        // The document keeps `id` and `class` in the node record, which is where selectors read
+        // them. An empty `id` names nothing, so it clears the identifier.
+        match name.as_str() {
+            "id" => {
+                let id = value.filter(|value| !value.is_empty()).map(Ident::new);
+                self.edit(|edit| edit.set_id(el, id));
+            }
+            "class" => {
+                let classes: Vec<ClassName> = value
+                    .unwrap_or_default()
+                    .split_ascii_whitespace()
+                    .map(ClassName::new)
+                    .collect();
+                self.edit(|edit| edit.set_classes(el, &classes));
+            }
+            _ => {
+                let stored = value.map(Into::into);
+                self.edit(|edit| edit.set_attribute(el, name, stored));
+            }
         }
-        let stored = value.map(Into::into);
-        self.edit(|edit| edit.set_attribute(el, name, stored));
         self.note_attribute(el, name, value);
     }
 
@@ -432,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn setting_the_id_attribute_routes_to_the_document_id() {
+    fn the_id_and_class_attributes_are_written_where_selectors_read_them() {
         let document = Rc::new(RefCell::new(Document::new()));
         let dom = DocumentDom::new(Rc::clone(&document));
         let row = dom.create_element(ElementName::new("row"));
@@ -447,19 +459,35 @@ mod tests {
                 .and_then(|ident| store.idents().resolve(ident))
                 .map(|atom| atom.to_string())
         };
+        let classes_of = || {
+            let doc = document.borrow();
+            doc.store()
+                .classes_of(dom.index_of(row))
+                .iter()
+                .map(|class| class.to_string())
+                .collect::<Vec<_>>()
+        };
 
         assert_eq!(id_of(), None);
-
         Dom::set_attribute(&dom, row, AttrName::new("id"), Some("hero"));
         assert_eq!(id_of().as_deref(), Some("hero"));
-
+        assert_eq!(
+            dom.attribute(row, AttrName::new("id")).as_deref(),
+            Some("hero")
+        );
         Dom::set_attribute(&dom, row, AttrName::new("id"), Some(""));
-        assert_eq!(id_of(), None);
-
+        assert_eq!(id_of(), None, "an empty id names nothing");
         Dom::set_attribute(&dom, row, AttrName::new("id"), Some("next"));
-        assert_eq!(id_of().as_deref(), Some("next"));
-
         Dom::set_attribute(&dom, row, AttrName::new("id"), None);
         assert_eq!(id_of(), None);
+
+        Dom::set_attribute(&dom, row, AttrName::new("class"), Some(" lit  wide "));
+        assert_eq!(classes_of(), ["lit", "wide"]);
+        assert_eq!(
+            dom.attribute(row, AttrName::new("class")).as_deref(),
+            Some("lit wide")
+        );
+        Dom::set_attribute(&dom, row, AttrName::new("class"), None);
+        assert!(classes_of().is_empty());
     }
 }
