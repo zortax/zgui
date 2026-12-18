@@ -52,16 +52,19 @@ pub fn previous(text: &str, offset: usize) -> usize {
     if offset == 0 {
         return 0;
     }
-    // Backwards is forwards from far enough back, which keeps the rules in [`next`] alone. Far
-    // enough is [`RUN_UP`] characters: a step from a position inside a cluster still ends at that
-    // cluster's end, so after the first step every position visited is a real boundary, and a run
-    // up longer than any grapheme guarantees at least one step before the target.
-    let mut boundary = offset;
-    for _ in 0..RUN_UP {
-        if boundary == 0 {
+    // Scan backwards only until a guaranteed cluster boundary: any position where the character
+    // starting there is neither extending nor a regional indicator and is not preceded by ZWJ
+    // cannot be joined to an earlier cluster by [`next`]. This handles arbitrarily long
+    // combining-mark, ZWJ, or regional-indicator runs without a fixed backtracking cutoff.
+    let mut boundary = previous_char(text, offset);
+    while boundary > 0 {
+        let ch = char_at(text, boundary);
+        let prev = previous_char(text, boundary);
+        let prev_ch = char_at(text, prev);
+        if !is_extending(ch) && !is_regional(ch) && prev_ch != ZWJ {
             break;
         }
-        boundary = previous_char(text, boundary);
+        boundary = prev;
     }
     loop {
         let step = next(text, boundary);
@@ -71,12 +74,6 @@ pub fn previous(text: &str, offset: usize) -> usize {
         boundary = step;
     }
 }
-
-/// How many characters back a backwards step starts from.
-///
-/// Longer than any grapheme this module recognises — the longest is an emoji sequence of a handful
-/// of joined characters — and short enough that stepping the caret left costs nothing measurable.
-const RUN_UP: usize = 64;
 
 /// A zero-width joiner, which binds what follows it to what precedes it.
 const ZWJ: char = '\u{200d}';
@@ -182,5 +179,23 @@ mod tests {
         let text = "é";
         assert_eq!(next(text, 1), 2);
         assert_eq!(previous(text, 1), 0);
+    }
+
+    #[test]
+    fn previous_handles_combining_mark_and_zwj_runs_longer_than_64_chars() {
+        let mut combining = String::from("a");
+        for _ in 0..80 {
+            combining.push('\u{0301}');
+        }
+        assert_eq!(next(&combining, 0), combining.len());
+        assert_eq!(previous(&combining, combining.len()), 0);
+
+        let mut zwj = String::from("\u{1f469}");
+        for _ in 0..40 {
+            zwj.push('\u{200d}');
+            zwj.push('\u{1f4bb}');
+        }
+        assert_eq!(next(&zwj, 0), zwj.len());
+        assert_eq!(previous(&zwj, zwj.len()), 0);
     }
 }
