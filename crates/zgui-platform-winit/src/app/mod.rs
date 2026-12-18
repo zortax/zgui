@@ -275,6 +275,9 @@ impl<A: AppHandler> ApplicationHandler<UserEvent> for WinitApp<A> {
         a11y::observe(Surface::id(surface.as_ref()), surface.window(), &event);
 
         let destroyed = matches!(event, winit::event::WindowEvent::Destroyed);
+        if matches!(event, winit::event::WindowEvent::Occluded(false)) {
+            surface.uncovered();
+        }
         let relayout = relays_out_title_bar(&event);
         let timestamp = self.shared.clock().timestamp();
         let state = self.windows.entry(window_id).or_default();
@@ -291,8 +294,12 @@ impl<A: AppHandler> ApplicationHandler<UserEvent> for WinitApp<A> {
                 self.shared.set_scheme(scheme);
             }
             let cx = WinitCx::new(&self.shared, event_loop);
-            self.handler
-                .surface_event(&cx, Surface::id(surface.as_ref()), translated);
+            let id = Surface::id(surface.as_ref());
+            if matches!(translated, SurfaceEvent::RedrawRequested) && surface.exposed() {
+                zgui_profile::latency::mark("evt.exposed");
+                self.handler.surface_event(&cx, id, SurfaceEvent::Exposed);
+            }
+            self.handler.surface_event(&cx, id, translated);
         }
 
         if relayout {

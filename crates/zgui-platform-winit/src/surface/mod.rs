@@ -3,6 +3,7 @@
 pub(crate) mod a11y;
 mod attributes;
 mod chrome;
+mod exposure;
 mod handles;
 
 pub(crate) use crate::surface::attributes::owned_by;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use accesskit::TreeUpdate;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::window::Window;
 use zgui_geom::{Css, CssPx, Device, DevicePx, Point, Size};
@@ -20,6 +22,7 @@ use zgui_platform::{
     SurfaceId, TextInput, TitleButtons, Unsupported, WindowIcon, WindowLevel,
 };
 
+use crate::surface::exposure::Exposure;
 use crate::waker::ProxyWaker;
 
 /// A window, seen as something to draw into and interact with.
@@ -50,23 +53,44 @@ pub struct WinitSurface {
     waker: Arc<ProxyWaker>,
     /// Whether the window was shown at least once.
     shown: AtomicBool,
+    /// Which redraws must draw the whole window, on X11 only.
+    exposure: Option<Exposure>,
 }
 
 impl WinitSurface {
     /// A surface over `window`, numbered `id`, with nothing listening to it yet.
-    pub(crate) const fn new(
+    pub(crate) fn new(
         id: SurfaceId,
         window: Arc<Window>,
         title_buttons: Option<TitleButtons>,
         waker: Arc<ProxyWaker>,
     ) -> Self {
+        let x11 = matches!(
+            window.window_handle().map(|handle| handle.as_raw()),
+            Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_))
+        );
         Self {
             id,
             window,
             title_buttons,
             waker,
             shown: AtomicBool::new(false),
+            exposure: x11.then(Exposure::default),
         }
+    }
+
+    /// Records that the window became visible, wholly or in part.
+    pub(crate) fn uncovered(&self) {
+        if let Some(exposure) = &self.exposure {
+            exposure.uncovered();
+        }
+    }
+
+    /// Whether the redraw that arrived now must draw the whole window.
+    ///
+    /// Only X11 discards a window's pixels. Every other platform answers false.
+    pub(crate) fn exposed(&self) -> bool {
+        self.exposure.as_ref().is_some_and(Exposure::take)
     }
 
     /// Puts the window buttons where the application placed them.
@@ -151,6 +175,9 @@ impl Surface for WinitSurface {
     }
 
     fn request_redraw(&self) {
+        if let Some(exposure) = &self.exposure {
+            exposure.requested();
+        }
         // Windows paints only visible windows, and a surface stays hidden until its first frame
         // presents. Until the window is shown, the loop delivers the request itself. A window that
         // is hidden later waits for the paint that shows it again.

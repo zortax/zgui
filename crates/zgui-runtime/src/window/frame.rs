@@ -143,6 +143,12 @@ impl Window {
             zgui_platform::SurfaceEvent::ColorSchemeChanged(scheme) => {
                 self.set_platform_color_scheme(*scheme)
             }
+            // The platform discarded the surface's pixels. The redraw it sends next draws all of
+            // them, so this asks for no frame of its own.
+            zgui_platform::SurfaceEvent::Exposed => {
+                self.damage = DamageSet::full();
+                false
+            }
             // The first frame reached the screen. Nothing changes in what the window draws.
             zgui_platform::SurfaceEvent::Presented => {
                 self.handle.set_presented();
@@ -205,6 +211,7 @@ impl Window {
                     | zgui_platform::SurfaceEvent::ScaleFactorChanged { .. }
                     | zgui_platform::SurfaceEvent::Focused(true)
                     | zgui_platform::SurfaceEvent::Occluded(false)
+                    | zgui_platform::SurfaceEvent::Exposed
             )
     }
 

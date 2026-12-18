@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use zgui_bits::DamageSet;
 use zgui_geom::{Device, Point, Rect, Size};
-use zgui_platform::Surface;
+use zgui_platform::{Surface, SurfaceEvent};
 use zgui_reactive::RwSignal;
 use zgui_reactive::prelude::{Get, Set};
 use zgui_render::{
@@ -1179,5 +1179,38 @@ fn far_swatches_that_change_together_redraw_apart() {
         !frame.fills.iter().any(is_gap_fill),
         "the frame drew the space between far swatches: {:?}",
         frame.fills
+    );
+}
+
+/// A surface the platform reports exposed is drawn whole by the redraw that follows, and only by
+/// that one.
+#[test]
+fn an_exposed_surface_is_drawn_whole_once() {
+    let log = Log::default();
+    let mut app = window_reading(RwSignal::new(0), &log);
+    app.settle(8);
+    assert_mounted_fully(&log);
+    log.borrow_mut().clear();
+
+    app.deliver_to_first(SurfaceEvent::Exposed);
+    app.settle(8);
+    assert!(
+        log.borrow().is_empty(),
+        "the exposure asked for a frame of its own"
+    );
+
+    app.deliver_to_first(SurfaceEvent::RedrawRequested);
+    app.deliver_to_first(SurfaceEvent::RedrawRequested);
+    let frames = log.borrow().clone();
+    assert_eq!(frames.len(), 2, "{frames:?}");
+    assert!(
+        frames[0].full,
+        "the redraw after the exposure drew {:?}",
+        frames[0]
+    );
+    assert!(
+        frames[1].area == Some(0),
+        "the exposure widened a second redraw too: {:?}",
+        frames[1]
     );
 }
