@@ -418,6 +418,9 @@ impl Window {
         mark("f.commands");
         self.binding.checkpoint();
         self.carry_out_commands(timestamp);
+        // `carry_out_commands` executes queued `InstallStylesheet` / `RemoveStylesheet` commands,
+        // so invalidate stale style dependency filters on the same frame before the restyle runs.
+        self.engine.disable_filters_if_sheets_changed();
         // Before the restyle, so a secure field's text is masked before anything shapes it.
         self.apply_secure_changes();
         // After the flush, which is where a finished decode's task pushed its result, and before
