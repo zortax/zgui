@@ -6,7 +6,10 @@
 //! a private field — so the declarations are serialised and the text scanned, once per
 //! declaration block, and the answer is cached by the rule node that names the block chain.
 
-use style::properties::{CustomDeclarationValue, PropertyDeclaration, PropertyDeclarationBlock};
+use style::properties::declaration_block::AppendableValue;
+use style::properties::{
+    CustomDeclarationValue, PropertyDeclaration, PropertyDeclarationBlock, PropertyDeclarationId,
+};
 use style::rule_tree::StrongRuleNode;
 use style::shared_lock::StylesheetGuards;
 use style::stylesheets::keyframes_rule::{KeyframesAnimation, KeyframesStepValue};
@@ -85,6 +88,8 @@ pub(crate) fn keyframe_refs_of(
 ///
 /// `text` is scratch space for the serialised declarations.
 fn scan_block(block: &PropertyDeclarationBlock, refs: &mut RuleRefs, text: &mut String) {
+    // The longhands of one shorthand share its unparsed value, so a run of them is scanned once.
+    let mut last_unparsed = None;
     for declaration in block.declarations() {
         match declaration {
             PropertyDeclaration::Custom(custom) => {
@@ -94,10 +99,26 @@ fn scan_block(block: &PropertyDeclarationBlock, refs: &mut RuleRefs, text: &mut 
                     scan_var_names(&value.css, &mut refs.reads);
                 }
             }
-            PropertyDeclaration::WithVariables(_) => {
+            PropertyDeclaration::WithVariables(variable) => {
+                let unparsed = Some(core::ptr::from_ref(&*variable.value));
+                if unparsed == last_unparsed {
+                    continue;
+                }
+                last_unparsed = unparsed;
                 text.clear();
-                if declaration.to_css(text).is_ok() {
+                // A longhand from a shorthand that holds `var()` serialises to nothing. The
+                // shorthand it came from gives back the shorthand's own text.
+                if declaration.to_css(text).is_ok() && !text.is_empty() {
                     scan_var_names(text, &mut refs.reads);
+                } else if let PropertyDeclarationId::Longhand(longhand) = declaration.id() {
+                    for shorthand in longhand.shorthands() {
+                        if let Some(AppendableValue::Css(css)) = shorthand
+                            .get_shorthand_appendable_value(core::slice::from_ref(&declaration))
+                        {
+                            scan_var_names(css, &mut refs.reads);
+                            break;
+                        }
+                    }
                 }
             }
             _ => {}
@@ -122,10 +143,17 @@ impl RuleRefs {
     }
 }
 
+/// Finds the next ASCII case-insensitive `"var("` call in `text`.
+fn find_var_open(text: &str) -> Option<usize> {
+    text.as_bytes()
+        .windows(4)
+        .position(|w| w.eq_ignore_ascii_case(b"var("))
+}
+
 /// Appends every custom property name `var(--name` in `text` names, without the prefix.
 pub(crate) fn scan_var_names(text: &str, out: &mut Vec<String>) {
     let mut rest = text;
-    while let Some(at) = rest.find("var(") {
+    while let Some(at) = find_var_open(rest) {
         rest = &rest[at + "var(".len()..];
         let trimmed = rest.trim_start();
         let Some(named) = trimmed.strip_prefix("--") else {
@@ -159,6 +187,7 @@ mod tests {
             names("1px solid var(--zgui-border) inset var(--x)"),
             ["zgui-border", "x"]
         );
+        assert_eq!(names("1px solid VAR(--up)"), ["up"]);
         assert!(names("rgb(1, 2, 3)").is_empty());
         assert!(names("var(a)").is_empty());
     }
