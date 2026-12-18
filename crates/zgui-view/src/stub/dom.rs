@@ -378,6 +378,10 @@ impl Dom for StubDom {
         self.tree.borrow().nodes.get(&node)?.parent
     }
 
+    fn children(&self, node: NodeId) -> Vec<NodeId> {
+        Self::children(self, node)
+    }
+
     fn set_attribute(&self, el: NodeId, name: AttrName, value: Option<&str>) {
         self.check(el);
         if let Some(record) = self.tree.borrow_mut().nodes.get_mut(&el) {
