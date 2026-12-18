@@ -28,9 +28,9 @@ use crate::tree::store::ResolvedLayout;
 
 /// One scrollport, as everything about its bars is derived from.
 ///
-/// Held by value and built per question rather than cached anywhere: three of its four fields are
-/// this frame's fragment geometry and the fourth is a scroll offset, which changes many times a
-/// second and is deliberately not layout state.
+/// Held by value and built per question rather than cached anywhere: its fields are this frame's
+/// fragment geometry and a scroll offset, which changes many times a second and is deliberately
+/// not layout state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scrollport {
     /// The padding box: the inner border edge, which the bars touch.
@@ -46,6 +46,8 @@ pub struct Scrollport {
     /// How thick the overlay bars drawn over the content are: the vertical bar as the width and the
     /// horizontal bar as the height. Zero on an axis whose bar is in a gutter, or that has none.
     pub overlay: Size<DevicePx, Device>,
+    /// The device scale the box was laid out at, in device pixels for each CSS pixel.
+    pub scale: f32,
 }
 
 impl Scrollport {
@@ -223,6 +225,7 @@ mod tests {
             content: Size::new(DevicePx(185.0), DevicePx(400.0)),
             offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
             overlay: Size::new(DevicePx(0.0), DevicePx(0.0)),
+            scale: 1.0,
         }
     }
 

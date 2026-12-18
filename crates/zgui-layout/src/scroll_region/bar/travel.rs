@@ -8,7 +8,10 @@
 use crate::axis::Axis;
 use crate::scroll_region::bar::Scrollport;
 
-/// How short a thumb may become, in device pixels.
+/// How short a thumb may become, in CSS pixels.
+///
+/// The thumb is never shorter than this many device pixels either. The default classic bar is
+/// 15 device pixels wide at every scale, and the thumb must stay longer than the bar is wide.
 ///
 /// A thumb sized purely by the visible fraction of a very long document is two pixels tall and
 /// cannot be grabbed. Clamping it changes what the rest of the track means — the thumb no longer
@@ -84,10 +87,11 @@ pub fn of(port: &Scrollport, axis: Axis) -> Travel {
     };
     let length = length.max(0.0);
     let limit = port.limit(axis);
+    let min_thumb = MIN_THUMB * port.scale.max(1.0);
     let thumb = if length <= 0.0 || limit <= 0.0 {
         length
     } else {
-        (length * (length / (length + limit))).clamp(MIN_THUMB.min(length), length)
+        (length * (length / (length + limit))).clamp(min_thumb.min(length), length)
     };
     Travel {
         start,
@@ -169,5 +173,18 @@ mod tests {
         let travel = of(&port, Axis::Vertical);
         assert!(travel.is_still());
         assert_eq!(travel.offset_at(120.0), 0.0);
+    }
+
+    #[test]
+    fn the_shortest_thumb_is_measured_in_css_pixels() {
+        let mut port = tall();
+        port.content = Size::new(DevicePx(185.0), DevicePx(400_000.0));
+        port.scale = 2.0;
+        let travel = of(&port, Axis::Vertical);
+        assert_eq!(travel.thumb, MIN_THUMB * 2.0);
+        assert!((travel.offset_at(travel.start + travel.free()) - travel.limit).abs() < 1e-3);
+        // Below one device pixel for each CSS pixel, the thumb keeps its length in device pixels.
+        port.scale = 0.5;
+        assert_eq!(of(&port, Axis::Vertical).thumb, MIN_THUMB);
     }
 }

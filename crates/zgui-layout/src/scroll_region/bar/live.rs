@@ -34,6 +34,7 @@ pub fn travel_of(store: &LayoutStore, element: NodeKey, axis: Axis) -> Option<Tr
         content,
         offset: Point::new(DevicePx(0.0), DevicePx(0.0)),
         overlay: store.overlay_bars(box_),
+        scale: store.scale(),
     };
     port.has_bar(axis).then(|| travel::of(&port, axis))
 }

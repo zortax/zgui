@@ -1835,6 +1835,7 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
             content,
             offset,
             overlay: self.store.overlay_bars(key),
+            scale: self.store.scale(),
         }
     }
 
