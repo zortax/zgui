@@ -108,7 +108,6 @@ style! { pub InputGroupPartStyle =>
         flex: 1 1 0%;
         width: auto;
         min-width: 0;
-        resize: none;
         border: 0;
         border-radius: 0;
         background-color: transparent;

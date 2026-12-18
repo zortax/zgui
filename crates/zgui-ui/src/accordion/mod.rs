@@ -81,7 +81,7 @@ impl AccordionContext {
     /// one is refused unless the accordion was declared `collapsible` — which is the difference
     /// between a set of sections and a set of alternatives that always has an answer.
     pub fn set_open(self, value: &str, open: bool) {
-        let mut next = self.open();
+        let mut next: BTreeSet<String> = self.values.get_untracked().into_iter().collect();
         if open {
             if self.selection == AccordionSelection::Single {
                 next.clear();
