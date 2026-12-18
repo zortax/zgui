@@ -135,11 +135,16 @@ impl Edit<'_> {
         }
         if moved {
             // A node that moved changes where its siblings are laid out and drawn without any of
-            // them changing, exactly as a removal does — so the parent owes the same layout and
-            // paint a removal owes it. Nothing else records that: a reorder restyles nothing and
-            // rebuilds no box, and a fragment pass that read only the marks would find the parent
-            // where it was, holding the result it had, and leave every moved row where it stood.
-            ancestors::mark(store, parent, Dirty::RELAYOUT | Dirty::REPAINT);
+            // them changing, exactly as a removal does — so the parent owes the same layout,
+            // paint, and stacking-order work. Out-of-flow children reparented onto an ancestor
+            // containing block are tracked via `LayoutStore::mark_restacked` during box-tree
+            // splice rather than marking `child` itself, so rigid translation and a11y move
+            // reporting remain intact for keyed list reorders.
+            ancestors::mark(
+                store,
+                parent,
+                Dirty::RELAYOUT | Dirty::REPAINT | Dirty::RESTACK,
+            );
         }
         // Only a move to another parent changes what the subtree inherits. A move among its own
         // siblings — a keyed list reordering its rows — keeps the same parent style, so nothing
