@@ -148,3 +148,67 @@ fn the_descent_flag_does_not_survive_the_traversal_that_read_it() {
          later frame descends into a subtree with nothing in it to do"
     );
 }
+
+#[test]
+fn a_cancelled_transition_on_a_visible_element_settles_to_its_target_style() {
+    let mut harness = Harness::new();
+    harness.add_author(
+        "root { display: block; color: rgb(0, 0, 0) }
+         .btn { display: block; color: rgb(0, 0, 0); transition: color 400ms linear }
+         .btn.hot { color: rgb(200, 200, 200) }
+         .btn.instant { transition-property: none }
+         .btn.gone { display: none }",
+    );
+    let visible = harness.append(harness.root, "box");
+    harness.set_classes(visible, &["btn"]);
+    let hidden = harness.append(harness.root, "box");
+    harness.set_classes(hidden, &["btn"]);
+    harness.frame();
+    harness.retire_all();
+
+    // Start a colour transition on both elements and advance it part way so both hold an
+    // interpolated colour rather than the target colour.
+    harness.set_classes(visible, &["btn", "hot"]);
+    harness.set_classes(hidden, &["btn", "hot"]);
+    harness.frame();
+    harness.retire_all();
+    animation_frame(&mut harness, 0.2);
+
+    let mid = colour(&harness, visible);
+    assert!(
+        mid > 0 && mid < 7843,
+        "expected interpolated mid-value: {mid}"
+    );
+
+    // Cancel the visible element's transition via `transition-property: none`, and cancel the
+    // second element's transition via `display: none`.
+    harness.set_classes(visible, &["btn", "hot", "instant"]);
+    harness.set_classes(hidden, &["btn", "hot", "gone"]);
+    harness.frame();
+    harness.retire_all();
+
+    let report = harness
+        .engine
+        .animation_tick(&harness.document, zgui_style::AnimationTime(0.216));
+    let visible_entry = report
+        .elements
+        .iter()
+        .find(|el| el.index == visible)
+        .expect("visible element with cancelled transition is reported");
+    assert!(
+        visible_entry.crossed,
+        "a visible element whose transition was cancelled must report `crossed` so it settles"
+    );
+    assert!(
+        report.elements.iter().all(|el| el.index != hidden),
+        "a `display: none` element whose transition was cancelled must not be reported as animating"
+    );
+
+    // Drive the settling cascade for the cancelled visible element and verify it lands on the
+    // target colour instead of staying frozen at the mid-transition sample.
+    harness
+        .engine
+        .mark_animation_restyle(&harness.document, visible);
+    harness.engine.restyle(&mut harness.document, None);
+    assert_eq!(colour(&harness, visible), 7843);
+}
