@@ -88,7 +88,8 @@ pub(crate) fn keyframe_refs_of(
 ///
 /// `text` is scratch space for the serialised declarations.
 fn scan_block(block: &PropertyDeclarationBlock, refs: &mut RuleRefs, text: &mut String) {
-    let mut last_unparsed: usize = 0;
+    // The longhands of one shorthand share its unparsed value, so a run of them is scanned once.
+    let mut last_unparsed = None;
     for declaration in block.declarations() {
         match declaration {
             PropertyDeclaration::Custom(custom) => {
@@ -99,16 +100,14 @@ fn scan_block(block: &PropertyDeclarationBlock, refs: &mut RuleRefs, text: &mut 
                 }
             }
             PropertyDeclaration::WithVariables(variable) => {
-                let ptr = variable.value.heap_ptr() as usize;
-                if ptr == last_unparsed {
+                let unparsed = Some(core::ptr::from_ref(&*variable.value));
+                if unparsed == last_unparsed {
                     continue;
                 }
-                last_unparsed = ptr;
+                last_unparsed = unparsed;
                 text.clear();
-                // A longhand expanded from a shorthand that contained `var()` is a
-                // pending-substitution value whose own CSSOM serialisation is empty; its raw
-                // shorthand text is recovered by asking the shorthand it came from about this
-                // single declaration.
+                // A longhand from a shorthand that holds `var()` serialises to nothing. The
+                // shorthand it came from gives back the shorthand's own text.
                 if declaration.to_css(text).is_ok() && !text.is_empty() {
                     scan_var_names(text, &mut refs.reads);
                 } else if let PropertyDeclarationId::Longhand(longhand) = declaration.id() {
