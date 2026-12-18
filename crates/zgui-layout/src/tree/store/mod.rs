@@ -88,6 +88,9 @@ pub struct LayoutStore {
     engine_pending: Vec<BoxKey>,
     /// The boxes whose new style since the last fragment pass changed colours and nothing else.
     recoloured: rustc_hash::FxHashSet<BoxKey>,
+    /// Containing-block boxes whose out-of-flow tail reordered during a box-tree splice since the
+    /// last fragment pass, requiring `HitIndex` rebuild and `subtree_ink` damage.
+    restacked_boxes: rustc_hash::FxHashSet<BoxKey>,
     /// Whether a style written since the last fragment pass carried no such proof.
     restyled_unproven: bool,
     /// The boxes queued for recomputation, deepest first.
@@ -233,6 +236,7 @@ impl LayoutStore {
             engine_style: PagedVec::for_domain(box_domain),
             engine_pending: Vec::new(),
             recoloured: rustc_hash::FxHashSet::default(),
+            restacked_boxes: rustc_hash::FxHashSet::default(),
             restyled_unproven: false,
             scheduler: cephal::schedule::Scheduler::new(),
             generation: 1,
@@ -419,6 +423,26 @@ impl LayoutStore {
     pub(crate) fn forget_recolours(&mut self) {
         self.recoloured.clear();
         self.restyled_unproven = false;
+    }
+
+    /// Records that `key`'s out-of-flow tail order changed during a box-tree splice.
+    pub(crate) fn mark_restacked(&mut self, key: BoxKey) {
+        self.restacked_boxes.insert(key);
+    }
+
+    /// Whether `key`'s out-of-flow tail order changed since the last fragment pass.
+    pub(crate) fn restacked(&self, key: BoxKey) -> bool {
+        self.restacked_boxes.contains(&key)
+    }
+
+    /// Whether any box's out-of-flow tail order changed since the last fragment pass.
+    pub(crate) fn has_restacked(&self) -> bool {
+        !self.restacked_boxes.is_empty()
+    }
+
+    /// Clears splice-induced restack records once a fragment pass has served them.
+    pub(crate) fn forget_restacked(&mut self) {
+        self.restacked_boxes.clear();
     }
 
     /// The framework custom properties `style` declares, where `style` is the style of box `key`.

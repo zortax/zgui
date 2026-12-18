@@ -27,7 +27,9 @@ use rustc_hash::FxHashSet;
 use zgui_dom::side::BoxKey;
 use zgui_dom::{Document, NodeIndex};
 
-use crate::boxtree::absolute::{Declared, Reparented, attach_all, attach_in_tree_order};
+use crate::boxtree::absolute::{
+    Declared, Reparented, attach_all, attach_in_tree_order, sort_tail_in_tree_order,
+};
 use crate::boxtree::build::{blockify_item, build_subtree};
 use crate::boxtree::patch::structure;
 use crate::boxtree::patch::subtree::children::plan::{Plan, Step};
@@ -125,6 +127,18 @@ pub(super) fn splice(
         }
     }
     attach_all(store, &fresh);
+    // Restore document post-order on the out-of-flow tail of `plan.container` and any ancestor
+    // containing block (e.g. a `position: relative` ancestor positioning children of a `position:
+    // static` container whose siblings were reordered), recording restack damage whenever an
+    // ancestor's tail actually changed order.
+    for &ancestor in &above {
+        if sort_tail_in_tree_order(store, document, ancestor) {
+            store.mark_restacked(ancestor);
+            if !grown.contains(&ancestor) {
+                grown.push(ancestor);
+            }
+        }
+    }
     for key in grown {
         mark_dirty(store, key);
     }

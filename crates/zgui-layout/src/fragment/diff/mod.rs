@@ -223,6 +223,7 @@ pub fn rebuild_in(
     let root_source = pass.store.node(root).source;
     pass.dirty.retire(root_source, ENTERS | Dirty::REBREAK);
     pass.store.forget_recolours();
+    pass.store.forget_restacked();
     let restacked = pass.restacked || pass.renumber;
     // Every fragment that ceased to exist since the last pass, including the ones belonging to
     // boxes this walk never reached because they are no longer in the tree. Their entries would
@@ -873,7 +874,7 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
 
         // A stacking change reorders what this box's children are painted after; the keys the
         // index carries for them are then numbered for an order that no longer holds.
-        if own.contains(Dirty::RESTACK) {
+        if own.contains(Dirty::RESTACK) || self.store.restacked(key) {
             self.restacked = true;
         }
         let (fragments, moved) = self.write_fragments(key, &placed, parent, &owed, between);
@@ -2068,21 +2069,28 @@ impl<D: FrameDirty> Pass<'_, '_, D> {
                 self.touch_hit(frag, change, stood);
             }
         }
-        // An opacity, filter or blend mode applied to the subtree changes every pixel the subtree
-        // paints. The box's own ink does not hold the pixels its subtree paints outside it, which
-        // are all of them when the box paints nothing. A box that moved also owes the subtree at
-        // its new place: the pixels a scroll shifts there carry the old effect. Cut to the chain,
-        // which keeps a translucent pane as tall as its list to the part of it on the screen.
-        // Any repaint mark fires this, also one a structural edit below the box puts on it.
+        // An opacity, filter, blend mode, or stacking-order change (`Dirty::RESTACK`) applied to
+        // the subtree changes pixels the subtree paints even when this box paints nothing itself
+        // (e.g. a `position: relative` container whose overlapping `position: absolute` children
+        // reordered, or a paintless wrapper whose `z-index` changed). The box's own ink does not
+        // hold the pixels its subtree paints outside it, which are all of them when the box paints
+        // nothing. A box that moved also owes the subtree at its new place: the pixels a scroll
+        // shifts there carry the old effect. Cut to the chain, which keeps a translucent pane as
+        // tall as its list to the part of it on the screen.
+        // Any repaint/restack mark fires this, also one a structural edit below the box puts on it.
+        let restacked = own.contains(Dirty::RESTACK)
+            || previous
+                .as_ref()
+                .is_some_and(|p| self.store.restacked(p.box_));
         if kind == FragmentKind::Box
-            && own.contains(Dirty::REPAINT)
+            && (own.contains(Dirty::REPAINT) || restacked)
             && let Some(previous) = &previous
         {
             let groups = self
                 .store
                 .fragment(frag)
                 .is_some_and(|fragment| fragment.flags.contains(FragmentFlags::GROUPS_SUBTREE));
-            if groups || previous.flags.contains(FragmentFlags::GROUPS_SUBTREE) {
+            if restacked || groups || previous.flags.contains(FragmentFlags::GROUPS_SUBTREE) {
                 let was = self.device_before(previous.subtree_ink, previous.anchor);
                 self.damage_drawn_beyond_a_move(was, admitted);
                 let shift = next.border_box.origin - previous.border_box.origin;
