@@ -75,3 +75,52 @@ fn a_click_a_press_asked_for_reaches_nothing_once_the_press_took_its_element_awa
         "the click reached an element that had already left the document"
     );
 }
+
+#[test]
+fn a_second_press_in_the_batch_misses_an_element_whose_parent_the_first_took_away() {
+    let presses = Rc::new(Cell::new(0_u32));
+    let shown = RwSignal::new(true);
+
+    let counted = Rc::clone(&presses);
+    let mut app = support::app(CSS, move |cx: &mut BuildCx<'_>| {
+        let counted = Rc::clone(&counted);
+        Box::new(
+            zgui_elements::column()
+                .class("root")
+                .child(move || {
+                    let counted = Rc::clone(&counted);
+                    shown.get().then(move || {
+                        zgui_elements::column().child(zgui_elements::column().on(
+                            zgui_view::events::POINTER_DOWN,
+                            move |_| {
+                                counted.set(counted.get() + 1);
+                                shown.set(false);
+                            },
+                        ))
+                    })
+                })
+                .into_view()
+                .build(cx),
+        )
+    });
+
+    app.settle(4);
+    // Both presses of a double click arrive in one batch, so the second is routed before a layout
+    // has seen the first one's removal.
+    for action in [
+        PointerAction::Moved,
+        PointerAction::Pressed,
+        PointerAction::Released,
+        PointerAction::Pressed,
+        PointerAction::Released,
+    ] {
+        app.deliver_to_first(press(action));
+    }
+    app.settle(4);
+    assert!(!shown.get_untracked(), "the press took the element away");
+    assert_eq!(
+        presses.get(),
+        1,
+        "the second press reached an element inside one that had left the document"
+    );
+}
