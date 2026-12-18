@@ -46,9 +46,6 @@ pub struct StyleEngine {
     stylist: Stylist,
     /// The lock shared with the document.
     lock: SharedRwLock,
-    /// Where the cascade's font-metric answers come from, kept so that every device built for this
-    /// document shares one memo.
-    metrics: Arc<dyn FontMetricsSource>,
     /// The surface the current device was built for.
     viewport: Viewport,
     /// The installed sheets.
@@ -93,8 +90,8 @@ pub struct StyleEngine {
 impl StyleEngine {
     /// A style engine for `document`, with this framework's user-agent sheet installed.
     ///
-    /// `metrics` answers the cascade's font-metric questions and is shared with every device this
-    /// engine builds afterwards, so its memo survives every resize.
+    /// `metrics` answers the cascade's font-metric questions for the life of the engine, so its
+    /// memo survives every resize, scale change, and color-scheme flip.
     pub fn new(
         document: &Document,
         metrics: Arc<dyn FontMetricsSource>,
@@ -122,7 +119,6 @@ impl StyleEngine {
         Self {
             stylist,
             lock,
-            metrics,
             viewport,
             sheets,
             deps: StyleDependencies::unusable(),
@@ -156,7 +152,7 @@ impl StyleEngine {
         self.viewport
     }
 
-    /// Rebuilds the device for `next` and invalidates what the change invalidates.
+    /// Updates the device for `next` and invalidates what the change invalidates.
     ///
     /// Runs before anything else in a frame that follows a resize, a monitor change or a theme
     /// flip, and before the restyle, because which rules apply is decided by the device.
@@ -166,7 +162,6 @@ impl StyleEngine {
             &self.lock,
             document,
             &mut self.unit_readers,
-            &self.metrics,
             self.viewport,
             next,
         );
