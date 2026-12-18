@@ -24,6 +24,10 @@ impl HitChain {
     ///
     /// Text nodes and the document node itself are not on it: an event is delivered to elements,
     /// and a press on the text inside a button is a press on the button.
+    ///
+    /// The chain is empty when `node` is in a subtree that was taken out of the document. That
+    /// subtree stays readable until the frame ends, and an event routed into it would reach
+    /// listeners whose view is gone.
     pub fn to_root(store: &DocumentStore, node: NodeKey) -> Self {
         let mut path: SmallVec<[NodeKey; 8]> = SmallVec::new();
         let Some(mut index) = store.index_of(node) else {
@@ -36,7 +40,8 @@ impl HitChain {
             }
             match record.parent() {
                 Some(parent) => index = parent,
-                None => break,
+                None if record.kind() == zgui_dom::NodeKind::Document => break,
+                None => return Self::default(),
             }
         }
         path.reverse();
@@ -151,6 +156,25 @@ mod tests {
         zgui_dom::arena::recycle::end_frame(&mut document);
 
         assert!(HitChain::to_root(document.store(), leaf).is_empty());
+    }
+
+    #[test]
+    fn a_chain_to_an_element_inside_a_removed_one_is_empty() {
+        // The removed subtree keeps its records until the frame ends, and its elements stay linked
+        // to the element that was taken out. A chain that stopped at that element would reach
+        // listeners that belong to a view that is gone.
+        let (document, [_, middle, leaf, _]) = nested();
+        let index = document.store().index_of(middle).expect("a live node");
+        document
+            .edit(&zgui_dom::EverythingMatters, |edit| edit.remove(index))
+            .expect("not poisoned");
+
+        assert!(
+            document.store().index_of(leaf).is_some(),
+            "the leaf is still readable"
+        );
+        assert!(HitChain::to_root(document.store(), leaf).is_empty());
+        assert!(HitChain::to_root(document.store(), middle).is_empty());
     }
 
     #[test]
