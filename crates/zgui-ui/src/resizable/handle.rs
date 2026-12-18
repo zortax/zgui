@@ -154,18 +154,34 @@ pub fn ResizableHandle(
                 let backwards = if vertical { NamedKey::ArrowUp } else { NamedKey::ArrowLeft };
                 let (_, min, max) = travel_untracked().unwrap_or((0.0, 0.0, 100.0));
                 match &ev.key {
-                    Key::Named(key) if *key == forwards => move_by(step),
-                    Key::Named(key) if *key == backwards => move_by(-step),
-                    Key::Named(NamedKey::Home) => move_to(min),
-                    Key::Named(NamedKey::End) => move_to(max),
+                    Key::Named(key) if *key == forwards => {
+                        folded.set(None);
+                        move_by(step);
+                    }
+                    Key::Named(key) if *key == backwards => {
+                        folded.set(None);
+                        move_by(-step);
+                    }
+                    Key::Named(NamedKey::Home) => {
+                        folded.set(None);
+                        move_to(min);
+                    }
+                    Key::Named(NamedKey::End) => {
+                        folded.set(None);
+                        move_to(max);
+                    }
                     Key::Named(NamedKey::Enter) => match folded.get_untracked() {
                         Some(size) => {
                             folded.set(None);
                             move_to(size);
                         }
                         None => {
-                            folded.set(travel_untracked().map(|(now, _, _)| now));
-                            move_to(min);
+                            if let Some((now, _, _)) = travel_untracked()
+                                && (now - min).abs() > 1.0e-6
+                            {
+                                folded.set(Some(now));
+                                move_to(min);
+                            }
                         }
                     },
                     _ => return,
@@ -187,6 +203,7 @@ pub fn ResizableHandle(
                 };
                 let at = if vertical { ev.position.y.0 } else { ev.position.x.0 };
                 let moved = f64::from((at - start) * scale() / length) * 100.0;
+                folded.set(None);
                 move_to(was + moved);
             },
             on:pointer_up = move |ev| {

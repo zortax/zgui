@@ -52,9 +52,9 @@ style! { pub AvatarStyle =>
         border-radius: var(--zui-radius-full);
         object-fit: cover;
     }"
-    // A picture that failed to load is taken out of the flow rather than left as a broken box, and
-    // `:broken` is the engine's own answer to that — not a load handler and a signal beside it.
-    ":scope > .zui-avatar__image:broken { display: none; }"
+    // A picture that failed to load stays transparent/empty over `.zui-avatar__fallback` (see
+    // `zgui-runtime/src/images.rs` and `AvatarImage` docs); Stylo rejects the non-standard
+    // `:broken` pseudo-class selector.
 
     ":scope > .zui-avatar__fallback {
         display: flex;

@@ -359,6 +359,36 @@ fn a_divider_can_be_moved_from_the_keyboard_and_says_where_it_is() {
 }
 
 #[test]
+fn pressing_enter_at_min_does_not_record_a_stale_fold_and_manual_moves_clear_fold() {
+    let harness = Harness::open();
+    let (handle, panels) = split(&harness);
+
+    // Move to min via Home, then press Enter: already at min, so Enter must not record a fold.
+    harness.press(handle, NamedKey::Home);
+    assert_eq!(basis(&harness, panels[0]).as_deref(), Some("20.0000%"));
+    harness.press(handle, NamedKey::Enter);
+    assert_eq!(basis(&harness, panels[0]).as_deref(), Some("20.0000%"));
+
+    // Move away from min with an arrow key, then press Enter: should fold back to min (not jump
+    // to a stale saved value).
+    harness.press(handle, NamedKey::ArrowRight);
+    assert_eq!(basis(&harness, panels[0]).as_deref(), Some("30.0000%"));
+    harness.press(handle, NamedKey::Enter);
+    assert_eq!(basis(&harness, panels[0]).as_deref(), Some("20.0000%"));
+
+    // A manual arrow move while folded clears the remembered pre-fold size so the next Enter
+    // folds to min again instead of jumping back to 30%.
+    harness.press(handle, NamedKey::ArrowRight);
+    harness.press(handle, NamedKey::ArrowRight);
+    assert_eq!(basis(&harness, panels[0]).as_deref(), Some("40.0000%"));
+    harness.press(handle, NamedKey::Enter);
+    assert_eq!(basis(&harness, panels[0]).as_deref(), Some("20.0000%"));
+    // Pressing Enter again while still folded restores the 40% pre-fold size.
+    harness.press(handle, NamedKey::Enter);
+    assert_eq!(basis(&harness, panels[0]).as_deref(), Some("40.0000%"));
+}
+
+#[test]
 fn enter_folds_the_panel_before_the_divider_and_brings_it_back_where_it_was() {
     let harness = Harness::open();
     let (handle, panels) = split(&harness);
