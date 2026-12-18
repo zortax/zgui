@@ -1055,7 +1055,8 @@ fn outline_id(at: Where, index: u32) -> VectorId {
 ///
 /// A slot that resolves to nothing is a paragraph shaped before the brush was registered; drawing
 /// it in the element's `color` is right far more often than drawing it in whatever was in slot zero.
-fn brush(scene: &Scene, slot: PaintSlot, fallback: Color) -> Color {
+fn brush(scene: &mut Scene, slot: PaintSlot, fallback: Color) -> Color {
+    scene.note_text_paint(slot);
     match scene.text_paints.get(slot) {
         Some(paint) => Color::srgb(
             paint.color[0],

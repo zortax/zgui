@@ -13,7 +13,7 @@ use crate::id::DrawOrder;
 
 use crate::clip::link::ClipNode;
 use crate::group::BackdropFilter;
-use crate::id::{ClipId, PaintId};
+use crate::id::{ClipId, PaintId, PaintSlot};
 use crate::ops::PaintOp;
 use crate::paint::PaintRef;
 use crate::prim::{
@@ -189,6 +189,9 @@ pub struct ChunkPrims {
     /// one at the chunk's current position before it re-emits anything — the same identity lands
     /// in the same slot, and the slot comes to hold the moved rectangle.
     pub minted: Vec<ClipId>,
+    /// Text brush slots whose resolved colour was baked into this chunk's sprites, paired with
+    /// each slot's revision at encode time so replay invalidates if any slot is rewritten in place.
+    pub text_paints: Vec<(PaintSlot, u64)>,
 }
 
 impl ChunkPrims {
@@ -224,6 +227,7 @@ impl ChunkPrims {
             + self.spaces.capacity() * size_of::<Option<SpatialId>>()
             + self.orders.capacity() * size_of::<DrawOrder>()
             + self.minted.capacity() * size_of::<ClipId>()
+            + self.text_paints.capacity() * size_of::<(PaintSlot, u64)>()
     }
 
     /// Whether the chunk carries an order for every operation it holds.
@@ -355,6 +359,7 @@ impl ChunkPrims {
         self.ink = None;
         self.ink_by_space.clear();
         self.minted.clear();
+        self.text_paints.clear();
     }
 }
 
@@ -538,6 +543,20 @@ impl Scene {
     pub fn note_minted_clip(&mut self, id: ClipId) {
         if let Some(capture) = &mut self.capture {
             capture.minted.push(id);
+        }
+    }
+
+    /// Notes a text brush slot whose resolved colour the open capture baked into its sprites.
+    ///
+    /// A chunk stores resolved glyph colours rather than live slot indirections, so recording
+    /// each slot's revision lets replay re-encode when a nested inline or pseudo-element slot is
+    /// rewritten in place without changing the enclosing line box's own lowered style.
+    pub fn note_text_paint(&mut self, slot: PaintSlot) {
+        let rev = self.text_paints.revision(slot);
+        if let Some(capture) = &mut self.capture
+            && !capture.text_paints.iter().any(|&(seen, _)| seen == slot)
+        {
+            capture.text_paints.push((slot, rev));
         }
     }
 
