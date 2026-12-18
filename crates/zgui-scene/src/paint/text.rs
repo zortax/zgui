@@ -60,6 +60,8 @@ impl TextPaint {
 pub struct TextPaintTable {
     /// The brushes, indexed by slot.
     slots: Vec<TextPaint>,
+    /// Monotonic write revision per slot, bumped whenever a slot is claimed, updated, or released.
+    revisions: Vec<u64>,
     /// Caller key to slot.
     by_key: FxHashMap<u64, PaintSlot>,
     /// How many keys resolve to each slot, indexed by slot. [`RELEASED`] marks a released slot.
@@ -116,10 +118,12 @@ impl TextPaintTable {
             Some(slot) => {
                 self.slots[slot.0 as usize] = paint;
                 self.refs[slot.0 as usize] = 0;
+                Self::bump_revision(&mut self.revisions[slot.0 as usize]);
                 slot
             }
             None => {
                 self.slots.push(paint);
+                self.revisions.push(1);
                 self.refs.push(0);
                 PaintSlot(self.slots.len() as u32 - 1)
             }
@@ -224,6 +228,7 @@ impl TextPaintTable {
             return false;
         }
         *refs = RELEASED;
+        Self::bump_revision(&mut self.revisions[slot.0 as usize]);
         self.free.push(slot);
         true
     }
@@ -242,20 +247,74 @@ impl TextPaintTable {
         self.slots.get(slot.0 as usize)
     }
 
+    /// The current write revision of `slot`, or zero for a slot that was never claimed.
+    pub fn revision(&self, slot: PaintSlot) -> u64 {
+        self.revisions.get(slot.0 as usize).copied().unwrap_or(0)
+    }
+
     /// Replaces the brush in `slot`, re-colouring everything that refers to it.
     ///
     /// Silently does nothing for a slot that was never claimed, which cannot happen for a slot this
     /// table handed out.
     pub fn set(&mut self, slot: PaintSlot, paint: TextPaint) {
-        if let Some(held) = self.slots.get_mut(slot.0 as usize) {
+        if let Some(held) = self.slots.get_mut(slot.0 as usize)
+            && *held != paint
+        {
             *held = paint;
+            Self::bump_revision(&mut self.revisions[slot.0 as usize]);
         }
     }
 
     /// Rewrites every brush, which is what a theme change does.
     pub fn recolour(&mut self, mut colour: impl FnMut(PaintSlot, TextPaint) -> TextPaint) {
         for (index, paint) in self.slots.iter_mut().enumerate() {
-            *paint = colour(PaintSlot(index as u32), *paint);
+            let next = colour(PaintSlot(index as u32), *paint);
+            if *paint != next {
+                *paint = next;
+                Self::bump_revision(&mut self.revisions[index]);
+            }
         }
+    }
+
+    fn bump_revision(rev: &mut u64) {
+        *rev = rev.wrapping_add(1).max(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn revision_tracks_claim_update_recolour_and_release() {
+        let mut table = TextPaintTable::new();
+        let red = TextPaint::new(Color::srgb(1.0, 0.0, 0.0, 1.0));
+        let blue = TextPaint::new(Color::srgb(0.0, 0.0, 1.0, 1.0));
+
+        let slot = table.slot_for(1, || red);
+        let initial = table.revision(slot);
+        assert!(initial >= 1);
+
+        // No-op write keeps the same revision.
+        table.set(slot, red);
+        assert_eq!(table.revision(slot), initial);
+
+        // In-place colour update bumps revision.
+        table.set(slot, blue);
+        let after_set = table.revision(slot);
+        assert_ne!(after_set, initial);
+
+        // Recolour bumps only changed slots.
+        let unchanged = table.slot_for(2, || red);
+        let unchanged_rev = table.revision(unchanged);
+        table.recolour(|s, p| if s == slot { red } else { p });
+        assert_ne!(table.revision(slot), after_set);
+        assert_eq!(table.revision(unchanged), unchanged_rev);
+
+        // Release bumps revision so stale chunks referencing the freed slot invalidate.
+        let before_release = table.revision(slot);
+        table.forget(1);
+        assert!(table.release(slot));
+        assert_ne!(table.revision(slot), before_release);
     }
 }

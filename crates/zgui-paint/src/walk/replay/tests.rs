@@ -85,6 +85,47 @@ fn a_fragment_whose_outside_content_moved_is_encoded_however_still_it_stayed() {
     assert_ne!(cache.reuse(&scene, &same, painted(0), None), Reuse::Encode);
 }
 
+#[test]
+fn a_chunk_invalidates_when_a_referenced_text_paint_slot_changes_in_place() {
+    let mut cache = PaintCache::new();
+    let mut scene = scene();
+    let slot = scene.text_paints.slot_for(42, || {
+        zgui_scene::TextPaint::new(zgui_color::Color::srgb(1.0, 0.0, 0.0, 1.0))
+    });
+    scene.begin_chunk_capture(zgui_scene::ChunkPrims::default());
+    scene.note_text_paint(slot);
+    let chunk = scene.take_chunk_capture();
+
+    let frag = fragment(0.0, 0.0);
+    cache.encoded(
+        &mut scene,
+        &frag,
+        painted(0),
+        Encoding {
+            chunk,
+            resources: &[],
+            complete: true,
+            layer: Default::default(),
+        },
+        &NoResources,
+    );
+
+    scene.begin_frame(Size::new(256, 256));
+    assert_ne!(
+        cache.reuse(&scene, &frag, painted(0), None),
+        Reuse::Encode,
+        "unchanged text paint slot allows replay"
+    );
+
+    // Updating the referenced slot in place must invalidate replay even though the fragment's own
+    // `Painted` key did not change.
+    scene.text_paints.set(
+        slot,
+        zgui_scene::TextPaint::new(zgui_color::Color::srgb(0.0, 1.0, 0.0, 1.0)),
+    );
+    assert_eq!(cache.reuse(&scene, &frag, painted(0), None), Reuse::Encode);
+}
+
 /// A scene with one frame's worth of retained operations.
 fn scene() -> Scene {
     let mut scene = Scene::new();
