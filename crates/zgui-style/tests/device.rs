@@ -137,11 +137,22 @@ fn a_resize_marks_the_relayout_the_later_stages_are_gated_on() {
 }
 
 #[test]
-fn a_pixel_ratio_change_relays_out_every_element_rather_than_only_the_root() {
+fn a_pixel_ratio_change_relays_out_and_recascades_every_element() {
     let mut harness = Harness::new();
     let child = harness.append(harness.root, "box");
     let grandchild = harness.append(child, "box");
+    harness.add_author("box { border-top: 1.5px solid rgb(1, 2, 3) }");
     harness.frame();
+    let width_at_1x = harness
+        .document
+        .node(child)
+        .primary_style()
+        .expect("styled")
+        .get_border()
+        .border_top_width
+        .0
+        .to_f32_px();
+    assert_eq!(width_at_1x, 1.0, "1.5px snaps down to 1px at 1x DPR");
     harness.retire_all();
 
     let epoch = harness.rescale(2.0);
@@ -152,6 +163,53 @@ fn a_pixel_ratio_change_relays_out_every_element_rather_than_only_the_root() {
             "every box is snapped to a different device pixel grid"
         );
     }
+
+    let pass = harness.frame();
+    assert_eq!(
+        pass.styled, 3,
+        "a pixel-ratio change recascades the document so DPR-snapped values update"
+    );
+    let width_at_2x = harness
+        .document
+        .node(child)
+        .primary_style()
+        .expect("styled")
+        .get_border()
+        .border_top_width
+        .0
+        .to_f32_px();
+    assert_eq!(width_at_2x, 1.5, "1.5px is 3 exact device pixels at 2x DPR");
+}
+
+#[test]
+fn viewport_units_survive_an_intervening_color_scheme_epoch() {
+    let mut harness = Harness::new();
+    harness.add_author("root { width: 50vw }");
+    harness.frame();
+    assert_eq!(width(&harness, harness.root), 640.0);
+    harness.retire_all();
+
+    // Flipping the color scheme updates the device in place; previously, rebuilding a fresh Device
+    // cleared `used_viewport_size`, making the subsequent resize skip viewport-unit invalidation.
+    let next = harness
+        .engine
+        .viewport()
+        .in_scheme(zgui_style::ColorScheme::Dark);
+    let scheme_epoch = harness.engine.device_epoch(&mut harness.document, next);
+    assert!(scheme_epoch.changed);
+    harness.frame();
+    harness.retire_all();
+
+    let resize_epoch = harness.resize(800.0, 600.0);
+    assert!(
+        resize_epoch.viewport_units,
+        "in-place device update preserves `used_viewport_size` across non-size epochs"
+    );
+    assert_eq!(resize_epoch.units_invalidated, 1);
+
+    let pass = harness.frame();
+    assert!(pass.traversed);
+    assert_eq!(width(&harness, harness.root), 400.0);
 }
 
 #[test]

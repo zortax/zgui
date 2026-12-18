@@ -324,11 +324,12 @@ fn clear_restyle_state(document: &Document, records: &[Restyled]) {
     }
 }
 
-/// Records that the whole document has to cascade again, for the root-metrics fixpoint.
+/// Records that the whole document has to cascade again (for the root-metrics fixpoint or a
+/// device-pixel-ratio change).
 ///
 /// Both halves are needed and neither is enough. The hint is what the engine reads to decide how
 /// much of each element to redo; the mark is what makes the traversal descend to it at all.
-fn mark_root_for_recascade(document: &mut Document) {
+pub(crate) fn mark_root_for_recascade(document: &mut Document) {
     let Some(root) = document.root_index() else {
         return;
     };

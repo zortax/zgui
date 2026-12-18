@@ -22,9 +22,6 @@ use crate::device::viewport::Viewport;
 const POINTERS: PointerCapabilities = PointerCapabilities::FINE.union(PointerCapabilities::HOVER);
 
 /// Builds the device for `viewport`, answering font-metric questions out of `metrics`.
-///
-/// The returned device carries a fresh set of "was this ever read" flags, which is why the flag a
-/// caller cares about has to be read off the device being replaced rather than off this one.
 pub fn build(viewport: Viewport, metrics: &Arc<dyn FontMetricsSource>) -> Device {
     Device::new(
         MediaType::screen(),
@@ -41,6 +38,17 @@ pub fn build(viewport: Viewport, metrics: &Arc<dyn FontMetricsSource>) -> Device
         POINTERS,
         POINTERS,
     )
+}
+
+/// Updates `device` in place for `viewport`, preserving root metrics and unit-usage flags.
+pub(crate) fn update(device: &mut Device, viewport: Viewport) {
+    device.set_viewport_size(sized(viewport.width.0, viewport.height.0));
+    device.set_device_size(sized(
+        viewport.width.0 * viewport.scale,
+        viewport.height.0 * viewport.scale,
+    ));
+    device.set_device_pixel_ratio(Scale::new(viewport.scale));
+    device.set_color_scheme(viewport.scheme.to_engine());
 }
 
 /// A size in whichever of the engine's two tagged sizes the binding site asks for.
@@ -81,9 +89,8 @@ mod tests {
 
     #[test]
     fn a_fresh_device_has_never_been_asked_for_a_viewport_unit() {
-        // The flag that says a document resolved `vw` or `vh` belongs to the device that answered
-        // the question, and a replacement starts it clear. Reading it off the new device is
-        // therefore always `false`, which is why the epoch reads it off the outgoing one.
+        // A newly built device starts with its viewport-unit usage flag clear; subsequent epochs
+        // mutate the device in place so this flag stays set once any element resolves `vw`/`vh`.
         let metrics: Arc<dyn FontMetricsSource> = Arc::new(FixedMetrics::new());
         let device = build(Viewport::new(CssPx(800.0), CssPx(600.0)), &metrics);
         assert!(!device.used_viewport_size());
