@@ -48,6 +48,10 @@ impl Dom for DocumentDom {
         self.parent_of(node)
     }
 
+    fn children(&self, node: NodeId) -> Vec<NodeId> {
+        Self::children(self, node)
+    }
+
     fn is_live(&self, node: NodeId) -> bool {
         self.live_index_of(node).is_some()
     }

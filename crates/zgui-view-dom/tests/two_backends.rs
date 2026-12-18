@@ -88,7 +88,7 @@ fn the_same_view_drives_an_in_memory_tree_and_a_real_document_identically() {
         part: stub_backend.attribute(node, AttrName::new("data-part")),
         peeking: stub_backend.has_custom_state(node, Ident::new("peeking")),
         disabled: {
-            let control = stub_backend.children(node)[0];
+            let control = stub_dom.children(node)[0];
             stub_backend.ui_state(control).contains(UiState::DISABLED)
         },
         text: stub_backend.text_content(node),
@@ -103,7 +103,7 @@ fn the_same_view_drives_an_in_memory_tree_and_a_real_document_identically() {
         part: real.backend.attribute(node, AttrName::new("data-part")),
         peeking: real.backend.has_custom_state(node, Ident::new("peeking")),
         disabled: {
-            let control = real.backend.children(node)[0];
+            let control = real.dom.children(node)[0];
             real.backend.ui_state(control).contains(UiState::DISABLED)
         },
         text: real.backend.text_content(node),
