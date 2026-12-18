@@ -80,7 +80,7 @@ pub mod host;
 pub mod input;
 pub mod transcript;
 
-pub use crate::dom::{Edited, Handler, Handlers, RecordingDom, Registration};
+pub use crate::dom::{Changed, Edited, Handler, Handlers, RecordingDom, Registration};
 pub use crate::fixture::Window;
 pub use crate::host::ScriptedHost;
 pub use crate::input::{Command, Commands, Delivered, Dispatcher};

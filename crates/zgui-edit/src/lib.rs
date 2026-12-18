@@ -44,7 +44,7 @@
 //! editor.set_selection(Selection::caret(7));
 //! let response = editor.apply(Command::Insert("!".to_owned()));
 //!
-//! let splice = response.splice.expect("the text changed");
+//! let splice = response.edit.expect("the text changed").splice;
 //! assert_eq!(splice.removed, 1..2, "the second paragraph, and nothing else");
 //! assert_eq!(editor.text(), "one\ntwo!");
 //! ```
