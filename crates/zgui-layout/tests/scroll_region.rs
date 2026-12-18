@@ -224,6 +224,48 @@ fn a_padded_bordered_scroller_puts_its_bar_against_the_border() {
 }
 
 #[test]
+fn the_shortest_thumb_is_as_long_in_css_pixels_at_any_scale() {
+    use zgui_layout::Axis;
+    use zgui_layout::scroll_region::bar::{live, travel::MIN_THUMB};
+
+    let rows: Vec<Element> = (0..400)
+        .map(|_| Element::new("row").text("alpha"))
+        .collect();
+    let fixture = Fixture::new(
+        Element::new("root").children(vec![Element::new("column").children(rows)]),
+        "root { display: block }
+         column { display: block; height: 100px; overflow-y: auto }
+         row { display: block }",
+    );
+    let mut store = fixture.box_tree();
+    let mut content = measurer();
+    support::lay_out_at_scale(&mut store, &mut content, 800.0, 600.0, 2.0);
+    let root = store.root().expect("a root box");
+    support::fragments(
+        &mut Frame::new(),
+        &mut store,
+        root,
+        &mut zgui_layout::fragment::diff::Everything,
+    );
+
+    let column = fixture
+        .document
+        .store()
+        .core(fixture.root)
+        .first_child()
+        .expect("the scroller");
+    let element = fixture.document.store().key_of(column);
+    let list = store.boxes_of(element)[0];
+    let thumb = live::thumb_of(&store, list, Axis::Vertical).expect("a drawn thumb");
+    assert_eq!(thumb.size.height.0, MIN_THUMB * 2.0);
+    let travel = live::travel_of(&store, element, Axis::Vertical).expect("a travel");
+    assert_eq!(
+        travel.thumb, thumb.size.height.0,
+        "a press measures the drawn thumb"
+    );
+}
+
+#[test]
 fn a_box_is_found_in_its_scrollers_content_space_from_layout_alone() {
     let rows: Vec<Element> = (0..30)
         .map(|_| Element::new("row").classes(&["r"]))
