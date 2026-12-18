@@ -180,14 +180,18 @@ pub(crate) fn advance(
             return false;
         }
         // An element `display: none` hides has no box, and its animations end with it.
-        if hidden::is_hidden(document, document.node(index)) {
+        let is_hidden = hidden::is_hidden(document, document.node(index));
+        if is_hidden {
             set.cancel_all_animations();
         }
         let node = document.store().key_of(index);
         let pseudo = pseudo_of(key);
-        collect_cancelled(set, node, pseudo, &mut report);
+        let cancelled = collect_cancelled(set, node, pseudo, &mut report);
         set.clear_canceled_animations();
-        let crossed = step(set, node, pseudo, now, &mut report);
+        // Visible elements whose transition/animation was cancelled owe one settling cascade so
+        // they do not stay frozen on the cancelled animation's last value; `display: none`
+        // elements have no box and must not be reported as animating.
+        let crossed = step(set, node, pseudo, now, &mut report) || (cancelled && !is_hidden);
         let alive = !set.is_empty();
 
         let advancing = alive && set.running_animation_and_transition_count() > 0;
@@ -388,7 +392,8 @@ fn collect_cancelled(
     node: NodeKey,
     pseudo: Option<Pseudo>,
     report: &mut AnimationReport,
-) {
+) -> bool {
+    let before = report.edges.len();
     for animation in &set.animations {
         if animation.state == AnimationState::Canceled {
             report.edges.push(AnimationEdge {
@@ -413,6 +418,7 @@ fn collect_cancelled(
             });
         }
     }
+    report.edges.len() > before
 }
 
 /// Moves one element's animations and transitions on by one frame.
