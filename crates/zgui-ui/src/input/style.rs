@@ -54,16 +54,19 @@ style! { pub InputStyle =>
         box-shadow: 0 0 0 3px var(--zui-color-control-ring-invalid);
     }"
 ":scope:disabled { opacity: 0.5; pointer-events: none; }"
-// `:empty` means this field holds no text, answered by the document itself: the element's only
-// children are the text nodes the editing model writes. Positioned out of flow so the insertion
-// point stays at the leading edge, spanning the padding box horizontally with inherited padding so
-// the single-line placeholder aligns with typed text and truncates with an ellipsis.
+// `:empty` is *this field holds no text*, answered by the document itself: the element's only
+// children are the text nodes the editing model writes. Out of flow, so that it neither moves
+// the text nor pushes the insertion point along in front of it. It spans the padding box and
+// inherits the field's side padding, so it starts where the text starts after any restyle. With
+// no `top` or `bottom`, the field's `align-items` puts it on the line the text sits on. One line,
+// cut with an ellipsis where it does not fit.
 ":scope:empty::before {
         content: var(--zui-field-placeholder, \"\");
         position: absolute;
         left: 0;
         right: 0;
-        padding: inherit;
+        padding-left: inherit;
+        padding-right: inherit;
         display: block;
         white-space: nowrap;
         overflow: hidden;

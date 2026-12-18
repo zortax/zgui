@@ -27,11 +27,10 @@ static VECTOR_ITEMS: AtomicUsize = AtomicUsize::new(0);
 /// The most vector passes any frame drawn through this renderer has planned.
 static VECTOR_PASSES: AtomicUsize = AtomicUsize::new(0);
 
-/// Sprite ink rectangles from the most recently drawn frame.
+/// The glyph ink of the last frame that drew any glyphs.
 static LAST_SPRITES: Mutex<Vec<Rect<DevicePx, Device>>> = Mutex::new(Vec::new());
 
-/// Sprite ink rectangles from the most recently drawn frame.
-#[allow(dead_code)]
+/// The glyph ink of the last frame that drew any glyphs, in device pixels.
 pub fn last_sprite_bounds() -> Vec<Rect<DevicePx, Device>> {
     LAST_SPRITES
         .lock()

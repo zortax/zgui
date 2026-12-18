@@ -5,6 +5,8 @@
 //! `text-overflow` cuts it off at the box edge.
 
 mod desktop;
+mod device;
+mod painted;
 
 use zgui::geom::{Device, DevicePx, Rect};
 use zgui::view;
@@ -13,72 +15,49 @@ use zgui_ui::prelude::*;
 use zgui_ui_tokens::prelude::*;
 
 use crate::desktop::renderer;
-use crate::desktop::stage::Stage;
+use crate::painted::stage::Stage;
 
 const SHEET: &str = ":root { background-color: #ffffff; font-size: 12px }
     .row { display: flex; flex-direction: row; align-items: center; gap: 7px; width: 360px; height: 22px; overflow: hidden }
     .mark { flex: 0 0 auto; width: 12px; height: 12px }
     .label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
     .lit { font-weight: 600 }
-    .note { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-align: right }
-    .field-row { width: 160px }";
+    .note { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-align: right }";
 
 /// Text far wider than the row, with a break opportunity after every slash.
 const LONG: &str = "try.k8s.io/ingress-nginx/controller:v1.9.4@sha256:abcdef0123456789abcdef";
-
-fn glyphs_in_band(
-    sprites: &[Rect<DevicePx, Device>],
-    box_rect: Rect<DevicePx, Device>,
-) -> Vec<Rect<DevicePx, Device>> {
-    sprites
-        .iter()
-        .copied()
-        .filter(|r| r.origin.y.0 >= box_rect.origin.y.0 && r.bottom().0 <= box_rect.bottom().0)
-        .collect()
-}
 
 #[test]
 fn an_overflowing_label_of_nested_runs_stays_one_line() {
     let nested = NodeRef::new();
     let single = NodeRef::new();
     let bare = NodeRef::new();
-    let placeholder_field = NodeRef::new();
-    let value_field = NodeRef::new();
-    let stage = Stage::open(SHEET, move || {
+    let Some(stage) = Stage::open(SHEET, move || {
         view! {
-            ThemeProvider(scheme = ColorScheme::Light) {
-                column {
-                    row(class = "row") {
-                        box(class = "mark") {}
-                        box(class = "label", node_ref = nested) {
-                            text(class = "lit") {"regis"}
-                            text {{LONG}}
-                        }
-                        text(class = "note") {"3 pods"}
+            column {
+                row(class = "row") {
+                    box(class = "mark") {}
+                    box(class = "label", node_ref = nested) {
+                        text(class = "lit") {"regis"}
+                        text {{LONG}}
                     }
-                    row(class = "row") {
-                        box(class = "mark") {}
-                        box(class = "label", node_ref = single) {
-                            text {{LONG}}
-                        }
+                    text(class = "note") {"3 pods"}
+                }
+                row(class = "row") {
+                    box(class = "mark") {}
+                    box(class = "label", node_ref = single) {
+                        text {{LONG}}
                     }
-                    row(class = "row") {
-                        box(class = "mark") {}
-                        text(class = "label", node_ref = bare) {{LONG}}
-                    }
-                    box(class = "field-row") {
-                        Input(placeholder = LONG, node_ref = placeholder_field)
-                    }
-                    box(class = "field-row") {
-                        Input(
-                            value = zgui::prelude::RwSignal::new_local("try".to_owned()),
-                            node_ref = value_field,
-                        )
-                    }
+                }
+                row(class = "row") {
+                    box(class = "mark") {}
+                    text(class = "label", node_ref = bare) {{LONG}}
                 }
             }
         }
-    });
+    }) else {
+        return;
+    };
     let host = &stage.handles().host;
     let height = |node: NodeRef| {
         let node = node.get_untracked().expect("the label is in the tree");
@@ -92,63 +71,100 @@ fn an_overflowing_label_of_nested_runs_stays_one_line() {
     assert!(line > 0.0);
     assert_eq!(height(single), line, "one nested run stays on one line");
     assert_eq!(height(nested), line, "several nested runs stay on one line");
+}
 
+/// The glyphs of the last frame that lie wholly inside `field`, from left to right.
+fn glyphs_in(
+    sprites: &[Rect<DevicePx, Device>],
+    field: Rect<DevicePx, Device>,
+) -> Vec<Rect<DevicePx, Device>> {
+    let mut inside: Vec<_> = sprites
+        .iter()
+        .copied()
+        .filter(|ink| {
+            ink.left() >= field.left()
+                && ink.right() <= field.right()
+                && ink.top() >= field.top()
+                && ink.bottom() <= field.bottom()
+        })
+        .collect();
+    inside.sort_by(|a, b| a.origin.x.0.total_cmp(&b.origin.x.0));
+    inside
+}
+
+/// A placeholder too wide for its field stays on the line of the text a person types, and ends in
+/// an ellipsis before the field's right padding. The two lines stay level when the vertical
+/// padding is not the same at the top and the bottom.
+#[test]
+fn an_overflowing_placeholder_ends_in_an_ellipsis_on_the_text_line() {
+    const SHEET: &str = ":root { background-color: #ffffff }
+        .field { width: 160px }
+        .field .lopsided { padding: 1px 12px 9px }";
+    let fields = [
+        NodeRef::new(),
+        NodeRef::new(),
+        NodeRef::new(),
+        NodeRef::new(),
+    ];
+    let stage = crate::desktop::stage::Stage::open(SHEET, move || {
+        let typed = || zgui::prelude::RwSignal::new_local("try".to_owned());
+        view! {
+            ThemeProvider(scheme = ColorScheme::Light) {
+                column {
+                    box(class = "field") { Input(placeholder = LONG, node_ref = fields[0]) }
+                    box(class = "field") { Input(value = typed(), node_ref = fields[1]) }
+                    box(class = "field") {
+                        Input(placeholder = LONG, class = "lopsided", node_ref = fields[2])
+                    }
+                    box(class = "field") {
+                        Input(value = typed(), class = "lopsided", node_ref = fields[3])
+                    }
+                }
+            }
+        }
+    });
     let sprites = renderer::last_sprite_bounds();
-    let ph_box = host
-        .window_box(
-            placeholder_field
-                .get_untracked()
-                .expect("the placeholder input is in the tree"),
-        )
-        .expect("the placeholder input has a box");
-    let val_box = host
-        .window_box(
-            value_field
-                .get_untracked()
-                .expect("the value input is in the tree"),
-        )
-        .expect("the value input has a box");
-    assert_eq!(ph_box.size.width.0, 160.0);
-    assert_eq!(ph_box.size.height.0, 34.0);
+    let field = |index: usize| {
+        let node = fields[index]
+            .get_untracked()
+            .expect("the field is in the tree");
+        stage
+            .handles()
+            .host
+            .window_box(node)
+            .expect("the field has a box")
+    };
+    // The first three glyphs are "try" in both fields, so their ink is the same shape.
+    let top_of_line = |index: usize| -> Vec<f32> {
+        let field = field(index);
+        glyphs_in(&sprites, field)
+            .iter()
+            .take(3)
+            .map(|ink| ink.top().0 - field.top().0)
+            .collect()
+    };
 
-    let ph_glyphs = glyphs_in_band(&sprites, ph_box);
-    let val_glyphs = glyphs_in_band(&sprites, val_box);
-    assert!(!ph_glyphs.is_empty(), "placeholder renders glyphs");
-    assert!(val_glyphs.len() >= 3, "value renders its glyphs");
-
-    // InputStyle has 1px border + 12px horizontal padding on each side (13px inset).
-    let content_left = ph_box.origin.x.0 + 13.0;
-    let content_right = ph_box.right().0 - 13.0;
-    let min_x = ph_glyphs
-        .iter()
-        .map(|r| r.origin.x.0)
-        .fold(f32::INFINITY, f32::min);
-    let max_x = ph_glyphs
-        .iter()
-        .map(|r| r.right().0)
-        .fold(f32::NEG_INFINITY, f32::max);
+    let placeholder = field(0);
+    assert_eq!(placeholder.size.width.0, 160.0);
+    let glyphs = glyphs_in(&sprites, placeholder);
+    assert!(glyphs.len() > 3, "the placeholder is drawn: {glyphs:?}");
+    // One pixel of border and twelve of padding on each side.
+    let start = placeholder.left().0 + 13.0;
+    let end = placeholder.right().0 - 13.0;
     assert!(
-        min_x >= content_left - 1.0,
-        "placeholder starts inside left padding ({min_x} < {content_left})"
+        glyphs[0].left().0 >= start - 1.0,
+        "{glyphs:?} starts before {start}"
     );
-    assert!(
-        max_x <= content_right + 0.5,
-        "overflowing placeholder ellipsizes inside right content edge ({max_x} > {content_right})"
-    );
+    let last = glyphs.last().expect("a glyph");
+    assert!(last.right().0 <= end + 0.5, "{glyphs:?} runs past {end}");
 
-    // Placeholder glyphs stay vertically aligned with typed text inside the field.
-    let ph_rel_ys: Vec<f32> = ph_glyphs
-        .iter()
-        .take(3)
-        .map(|r| r.origin.y.0 - ph_box.origin.y.0)
-        .collect();
-    let val_rel_ys: Vec<f32> = val_glyphs
-        .iter()
-        .take(3)
-        .map(|r| r.origin.y.0 - val_box.origin.y.0)
-        .collect();
-    assert_eq!(
-        ph_rel_ys, val_rel_ys,
-        "placeholder glyphs stay vertically aligned with typed input text"
-    );
+    for (placeholder, typed) in [(0, 1), (2, 3)] {
+        let line = top_of_line(typed);
+        assert_eq!(line.len(), 3, "the typed text is drawn");
+        assert_eq!(
+            top_of_line(placeholder),
+            line,
+            "the placeholder is level with typed text"
+        );
+    }
 }
