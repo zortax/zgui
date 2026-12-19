@@ -8,11 +8,13 @@
 //! | `counter` | the smallest application that has state: two buttons and a number |
 //! | `todo` | a keyed list, text entered from the keyboard, and state that outlives a row |
 //! | `styled` | a gallery of what the style engine draws: flexbox, grid, gradients, shadows, rounded corners, transforms, filters and type |
+//! | `colour_glyphs` | COLR v1 colour emoji and the conformance glyphs for each paint feature |
 //!
 //! ```text
 //! cargo run -p zgui-examples --example counter
 //! cargo run -p zgui-examples --example todo
 //! cargo run -p zgui-examples --example styled
+//! cargo run -p zgui-examples --example colour_glyphs
 //! ```
 //!
 //! # Why they are a package of their own

@@ -90,8 +90,8 @@ notice and the licence it ships with.
 ## Bundled fonts
 
 The font files below are used only by `zgui-text-parley`'s test suite, which runs with system font
-enumeration disabled so that shaped advances and rendered pixels are the same on every machine.
-They are not linked into any library and are not redistributed as part of a built artefact.
+enumeration disabled so that shaped advances and rendered pixels are the same on every machine,
+and by the `colour_glyphs` example. They are not linked into any library.
 
 | File | Family | Copyright | Licence |
 |---|---|---|---|
@@ -100,3 +100,5 @@ They are not linked into any library and are not redistributed as part of a buil
 | `crates/zgui-text-parley/tests/fonts/NotoZnamennyMusicalNotation-Regular.ttf` | Noto Znamenny Musical Notation | The Noto Project Authors | SIL Open Font License 1.1 |
 | `crates/zgui-text-parley/tests/fonts/RubikSubset-Variable.ttf` | Rubik (variable, subset to eight letters) | The Rubik Project Authors | SIL Open Font License 1.1 |
 | `crates/zgui-text-parley/tests/fonts/NotoColorEmoji-Subset.ttf` | Noto Color Emoji (COLR v1, subset to four emoji) | The Noto Project Authors | SIL Open Font License 1.1 |
+| `examples/fonts/NotoColorEmoji-COLRv1-Subset.ttf` | Noto Color Emoji (COLR v1, subset to the example's emoji) | The Noto Project Authors | SIL Open Font License 1.1 |
+| `examples/fonts/COLRv1-TestGlyphs.ttf` | COLRv1 Static Test Glyphs (googlefonts/color-fonts) | Google LLC | Apache License 2.0 |
