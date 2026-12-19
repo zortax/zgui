@@ -65,6 +65,10 @@ name = "styled"
 path = "../../examples/styled.rs"
 
 [[example]]
+name = "colour_glyphs"
+path = "../../examples/colour_glyphs.rs"
+
+[[example]]
 name = "tally"
 path = "../../examples/tally.rs"
 
