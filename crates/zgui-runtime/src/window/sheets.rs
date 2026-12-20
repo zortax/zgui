@@ -29,12 +29,15 @@ impl Window {
                 diagnostics
             }
             None => {
-                // An added sheet is appended to the rule set and invalidates by its own
-                // selectors. The elements the component that installs it is building have no
-                // style yet, so they are styled against it in this frame whatever it invalidates.
-                let (handle, diagnostics) =
-                    self.engine
-                        .add_sheet(&document, SheetOrigin::Author, SheetSource::Text(css));
+                // Insert new view sheets immediately before `app_sheets_anchor` so
+                // application-level stylesheets (`options.stylesheets` / `window_stylesheets`)
+                // always cascade after component and theme sheets installed inside `view()`.
+                let (handle, diagnostics) = self.engine.insert_sheet_before(
+                    &document,
+                    SheetOrigin::Author,
+                    SheetSource::Text(css),
+                    &self.app_sheets_anchor,
+                );
                 self.view_sheets.insert(name.to_owned(), handle);
                 diagnostics
             }

@@ -438,6 +438,10 @@ pub struct Window {
     view: Option<Box<dyn Anchor>>,
     /// The application's own sheets, held because dropping a handle removes its sheet.
     _sheets: Vec<SheetHandle>,
+    /// Empty sentinel installed immediately before `options.stylesheets` so view-installed sheets
+    /// (`install_view_sheet`) insert ahead of application and window stylesheets and never clobber
+    /// application-level overrides.
+    app_sheets_anchor: SheetHandle,
     /// The sheets views installed for themselves, by the name each was installed under.
     ///
     /// Held so that installing the same name again *replaces* that sheet's text and keeps its
@@ -684,6 +688,12 @@ impl Window {
             let borrowed = document.borrow();
             StyleEngine::new(&borrowed, metrics, viewport)
         };
+        let app_sheets_anchor = {
+            let borrowed = document.borrow();
+            let (handle, _) =
+                engine.add_sheet(&borrowed, SheetOrigin::Author, SheetSource::Text(""));
+            handle
+        };
         let mut sheets = Vec::new();
         // The application's sheets first and this window's own after them, each in call order, so
         // a rule of equal weight in a later sheet wins.
@@ -833,6 +843,7 @@ impl Window {
             scope: Some(scope),
             view: Some(built),
             _sheets: sheets,
+            app_sheets_anchor,
             view_sheets: rustc_hash::FxHashMap::default(),
             viewport,
             scale,
