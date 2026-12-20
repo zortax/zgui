@@ -44,12 +44,14 @@ impl Run {
     /// The cluster whose box contains `x`, measured from the run's leading edge, and how far into
     /// that box the point fell.
     ///
-    /// A point before the run answers with its first cluster and a point after it with its last,
-    /// because a caller has already decided this is the run it wants and a hit has to land
-    /// somewhere.
+    /// Outside the run, use the nearest cluster with a box. A zero-width cluster still has
+    /// caret positions, but neither a click nor a point in the margin can land inside it.
     pub fn cluster_at(&self, x: f32) -> Option<(&ClusterGeometry, f32)> {
         let mut nearest: Option<&ClusterGeometry> = None;
         for cluster in &self.clusters {
+            if cluster.advance.0 == 0.0 {
+                continue;
+            }
             let start = cluster.offset.0;
             let end = start + cluster.advance.0;
             if x >= start && x < end {
@@ -87,13 +89,17 @@ pub struct Line {
 impl Line {
     /// The run whose box contains `x`, measured from the line box's start edge.
     ///
-    /// A point past either end answers with the run at that end, because a click in a line's empty
-    /// right-hand margin belongs to that line and has to resolve to an offset on it.
+    /// A point past either end answers with the nearest run with a box. If the line holds
+    /// only a zero-width break, returning `None` lets the hit land at the line's own start.
     pub fn run_at(&self, x: f32) -> Option<&Run> {
         let mut nearest: Option<&Run> = None;
         for run in &self.runs {
+            let advance = run.advance();
+            if advance == 0.0 {
+                continue;
+            }
             let start = run.start.0;
-            let end = start + run.advance();
+            let end = start + advance;
             if x >= start && x < end {
                 return Some(run);
             }
