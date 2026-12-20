@@ -31,12 +31,8 @@ pub fn device_position(event: &PointerEvent, scale: Scale<Css, Device>) -> Point
 
 /// Where each pointer was last seen.
 ///
-/// Kept because two things need it and neither has an event to read it from. A re-test under a
-/// pointer that has not moved is how a control that slid out from under the cursor stops being
-/// hovered, and it happens in a frame with no pointer event in it at all. And a pointer that
-/// leaves the surface has to be forgotten, or the next re-test hovers whatever has since moved
-/// under a position nothing is pointing at.
-///
+/// Includes contacts that are still down. The order pointers arrived in says nothing
+/// about which of them is driving hover.
 /// ```
 /// use zgui_geom::{CssPx, Point, Scale};
 /// use zgui_input::normalize::pointer::Pointers;
@@ -58,13 +54,18 @@ pub struct Pointers {
 
 impl Pointers {
     /// Records where `event`'s pointer now is, or forgets it when it has gone.
+    ///
+    /// A finger can lift without a separate leave event. A mouse or pen can still hover
+    /// after a release.
     pub fn observe(
         &mut self,
         action: PointerAction,
         event: &PointerEvent,
         scale: Scale<Css, Device>,
     ) {
-        if matches!(action, PointerAction::Left | PointerAction::Cancelled) {
+        let gone = matches!(action, PointerAction::Left | PointerAction::Cancelled)
+            || (action == PointerAction::Released && !event.kind.can_hover());
+        if gone {
             self.forget(event.id);
             return;
         }
@@ -97,7 +98,7 @@ impl Pointers {
 #[cfg(test)]
 mod tests {
     use zgui_geom::{CssPx, DevicePx, Point, Scale};
-    use zgui_vocab::{PointerAction, PointerEvent, PointerId};
+    use zgui_vocab::{PointerAction, PointerEvent, PointerId, PointerKind};
 
     use super::{Pointers, device_position};
 
@@ -139,6 +140,27 @@ mod tests {
             pointers.observe(PointerAction::Moved, &at(1.0, 1.0), Scale::new(1.0));
             pointers.observe(action, &at(1.0, 1.0), Scale::new(1.0));
             assert!(pointers.position_of(PointerId::MOUSE).is_none());
+        }
+    }
+
+    #[test]
+    fn a_released_pointer_is_forgotten_only_when_it_cannot_hover() {
+        for (kind, kept) in [
+            (PointerKind::Touch, false),
+            (PointerKind::Unknown, false),
+            (PointerKind::Pen, true),
+            (PointerKind::Mouse, true),
+        ] {
+            let mut pointers = Pointers::default();
+            let event = PointerEvent {
+                kind,
+                ..at(9.0, 9.0)
+            };
+            let scale = Scale::new(1.0);
+            pointers.observe(PointerAction::Pressed, &event, scale);
+            assert!(pointers.position_of(event.id).is_some());
+            pointers.observe(PointerAction::Released, &event, scale);
+            assert_eq!(pointers.position_of(event.id).is_some(), kept, "{kind:?}");
         }
     }
 

@@ -64,6 +64,8 @@ impl Routed<'_> {
 pub struct Router {
     /// Where each pointer is.
     pointers: Pointers,
+    /// The mouse or pen that last set this window's hover path.
+    hover_pointer: Option<PointerEvent>,
     /// Which element each pointer is captured by.
     capture: PointerCapture,
     /// Hover, press and focus.
@@ -107,6 +109,11 @@ impl Router {
         &self.pointers
     }
 
+    /// The pointer to use when content moves under a stationary cursor.
+    pub fn hover_pointer(&self) -> Option<PointerEvent> {
+        self.hover_pointer
+    }
+
     /// Routes one pointer event.
     ///
     /// # Panics
@@ -127,7 +134,7 @@ impl Router {
         // State first, listeners second: a handler that reads a computed style has to see the
         // state its own event produced, and a restyle driven from a bit written afterwards would
         // land a frame late.
-        let hover = self.hover(world, action, &chain);
+        let hover = self.hover(world, action, event, &chain);
         // A scrollbar answers before anything else does, and takes the event away from the rest of
         // the framework's behaviour when it answers at all. It has to: a press on a bar belongs to
         // the element that scrolls, so left to the ordinary path it would take focus off whatever
@@ -265,7 +272,7 @@ impl Router {
             .move_to(world.document, world.filter, &chain, source)
     }
 
-    /// Re-tests what is under each pointer without any pointer having moved, and rewrites hover.
+    /// Re-tests the pointer that set the current hover path.
     ///
     /// A frame that moved a fragment can move something out from under a stationary cursor, and
     /// the pointer that is now over something else will not say so until it is moved again. Run
@@ -275,14 +282,11 @@ impl Router {
     ///
     /// Panics if the document is poisoned by an earlier batch that unwound.
     pub fn rehit(&mut self, world: &World<'_>) -> Moved {
-        let Some((pointer, point)) = self.pointers.all().next() else {
+        let Some(pointer) = self.hover_pointer else {
             return Moved::default();
         };
-        // Through the capture, exactly as an event of its own would be. A captured pointer hovers
-        // the element holding it and nothing below: a re-test that read the raw chain would light
-        // up whatever the pointer happens to be over, and the next real move would put it out
-        // again — which is a highlight that blinks once per frame for as long as the drag lasts.
-        let chain = self.aimed(world, pointer, world.chain_at(point));
+        // Apply the same capture as a real move, even if it changed since the last event.
+        let chain = self.aim(world, PointerAction::Moved, &pointer);
         self.interaction
             .hover
             .move_to(world.document, world.filter, &chain)
@@ -377,16 +381,34 @@ impl Router {
     }
 
     /// Applies what this action does to `:hover`.
-    fn hover(&mut self, world: &World<'_>, action: PointerAction, chain: &HitChain) -> Moved {
-        match action {
-            PointerAction::Left | PointerAction::Cancelled => {
-                self.interaction.hover.clear(world.document, world.filter)
-            }
-            _ => self
-                .interaction
-                .hover
-                .move_to(world.document, world.filter, chain),
+    fn hover(
+        &mut self,
+        world: &World<'_>,
+        action: PointerAction,
+        event: &PointerEvent,
+        chain: &HitChain,
+    ) -> Moved {
+        if !event.kind.can_hover() {
+            return Moved::default();
         }
+        if matches!(action, PointerAction::Left | PointerAction::Cancelled) {
+            if self
+                .hover_pointer
+                .is_none_or(|pointer| pointer.id != event.id)
+            {
+                return Moved::default();
+            }
+            self.hover_pointer = None;
+            return self.interaction.hover.clear(world.document, world.filter);
+        }
+        // A later layout change can cause a crossing, but no button changed on that frame.
+        self.hover_pointer = Some(PointerEvent {
+            button: None,
+            ..*event
+        });
+        self.interaction
+            .hover
+            .move_to(world.document, world.filter, chain)
     }
 
     /// A scroll container whose bar a pointer is holding, if one is.
