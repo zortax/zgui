@@ -235,7 +235,7 @@ impl Listbox {
     pub fn choosable(&self) -> Vec<ListboxEntry> {
         self.entries_untracked()
             .into_iter()
-            .filter(|entry| !entry.option().is_disabled())
+            .filter(|entry| !entry.option().is_disabled_untracked())
             .collect()
     }
 
@@ -327,7 +327,7 @@ impl Listbox {
         else {
             return;
         };
-        if entry.option().is_disabled() {
+        if entry.option().is_disabled_untracked() {
             return;
         }
         self.labels

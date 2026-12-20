@@ -91,6 +91,12 @@ impl ListboxOption {
     pub fn is_disabled(&self) -> bool {
         self.disabled.get()
     }
+
+    /// Whether it can be chosen, without subscribing.
+    #[must_use]
+    pub fn is_disabled_untracked(&self) -> bool {
+        self.disabled.get_untracked()
+    }
 }
 
 /// One option, paired with the name its listbox knows it by.

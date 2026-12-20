@@ -111,12 +111,12 @@ impl Collection {
     /// binding of one of them can run once more as it goes — so the answer then is an empty set
     /// rather than a panic.
     pub fn items(&self) -> Vec<CollectionItem> {
-        Self::in_tree_order(self.items.try_get().unwrap_or_default())
+        Self::in_tree_order(self.items.try_get().unwrap_or_default(), true)
     }
 
     /// The same, without subscribing.
     pub fn items_untracked(&self) -> Vec<CollectionItem> {
-        Self::in_tree_order(self.items.try_get_untracked().unwrap_or_default())
+        Self::in_tree_order(self.items.try_get_untracked().unwrap_or_default(), false)
     }
 
     /// How many items there are.
@@ -203,10 +203,21 @@ impl Collection {
     /// The comparison asks the engine where each node sits, which is the only authority on it: the
     /// order items were built in is the order the last rebuild happened to take, and a list that
     /// has reordered its rows since then has neither.
-    fn in_tree_order(mut items: Vec<CollectionItem>) -> Vec<CollectionItem> {
+    fn in_tree_order(mut items: Vec<CollectionItem>, tracked: bool) -> Vec<CollectionItem> {
         // An item whose node is gone sorts to the end and is dropped: it is on its way out, and a
         // comparison against a node that no longer exists has no answer.
-        items.retain(|item| item.node().is_bound());
+        //
+        // When called from a tracked reader (`Collection::items`), subscribe to each registered
+        // item's `NodeRef` so reactive consumers (`Listbox::resolved`, `MenubarOpeningFocus`,
+        // `RovingItem::is_active`) recompute once newly-registered items finish mounting and bind
+        // their `NodeRef`s.
+        items.retain(|item| {
+            if tracked {
+                item.node().get().is_some()
+            } else {
+                item.node().is_bound()
+            }
+        });
         // A stable sort over a comparison the engine answers — asked in *both* directions. The
         // engine refuses to order some pairs it can still see: a node detached mid-frame during a
         // Presence exit is bound, but sits in no tree that contains the other one. Reading that
