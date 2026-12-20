@@ -107,8 +107,8 @@ group! {
         destructive => "destructive", light = "oklch(0.577 0.245 27.325)",
             dark = "oklch(0.704 0.191 22.216)";
         /// Text on a destructive fill.
-        destructive_foreground => "destructive-foreground", light = "oklch(0.97 0.01 17)",
-            dark = "oklch(0.58 0.22 27)";
+        destructive_foreground => "destructive-foreground", light = "oklch(0.985 0.005 17)",
+            dark = "oklch(0.258 0.092 26.042)";
         /// Text and icons of something that has gone wrong, on an ordinary background.
         ///
         /// The same colour as the destructive fill, named apart because the two are used in
@@ -279,5 +279,58 @@ mod tests {
         let dark = ColorTokens::dark();
         assert_eq!(light.chart_1, dark.chart_1);
         assert_eq!(light.chart_5, dark.chart_5);
+    }
+
+    /// Relative luminance (WCAG 2.1) of an opaque `oklch(L C H)` token string.
+    fn oklch_relative_luminance(spec: &str) -> f64 {
+        let inner = spec
+            .strip_prefix("oklch(")
+            .and_then(|s| s.strip_suffix(')'))
+            .unwrap_or_else(|| panic!("expected opaque oklch(...), got `{spec}`"));
+        let mut parts = inner.split_whitespace();
+        let l: f64 = parts.next().expect("L").parse().expect("L float");
+        let c: f64 = parts.next().expect("C").parse().expect("C float");
+        let h_deg: f64 = parts.next().expect("H").parse().expect("H float");
+        assert!(parts.next().is_none(), "unexpected alpha/extra in `{spec}`");
+
+        let h = h_deg.to_radians();
+        let a = c * h.cos();
+        let b = c * h.sin();
+        let l_ = l + 0.396_337_777_4 * a + 0.215_803_757_3 * b;
+        let m_ = l - 0.105_561_345_8 * a - 0.063_854_172_8 * b;
+        let s_ = l - 0.089_484_177_5 * a - 1.291_485_548_0 * b;
+        let (lc, mc, sc) = (l_.powi(3), m_.powi(3), s_.powi(3));
+
+        let r =
+            (4.076_741_662_1 * lc - 3.307_711_591_3 * mc + 0.230_969_929_2 * sc).clamp(0.0, 1.0);
+        let g =
+            (-1.268_438_004_6 * lc + 2.609_757_401_1 * mc - 0.341_319_396_5 * sc).clamp(0.0, 1.0);
+        let bl =
+            (-0.004_196_086_3 * lc - 0.703_418_614_7 * mc + 1.707_614_701_0 * sc).clamp(0.0, 1.0);
+        0.2126 * r + 0.7152 * g + 0.0722 * bl
+    }
+
+    fn contrast_ratio(bg: &str, fg: &str) -> f64 {
+        let l1 = oklch_relative_luminance(bg);
+        let l2 = oklch_relative_luminance(fg);
+        let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn destructive_foreground_meets_wcag_aa_contrast_on_destructive_in_both_schemes() {
+        for (scheme, tokens) in [
+            ("light", ColorTokens::light()),
+            ("dark", ColorTokens::dark()),
+        ] {
+            let ratio = contrast_ratio(&tokens.destructive, &tokens.destructive_foreground);
+            assert!(
+                ratio >= 4.5,
+                "{scheme} destructive/destructive-foreground contrast is {ratio:.2}:1 (< 4.5:1): \
+                 bg={}, fg={}",
+                tokens.destructive,
+                tokens.destructive_foreground
+            );
+        }
     }
 }
