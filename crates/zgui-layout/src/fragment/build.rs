@@ -263,13 +263,14 @@ pub struct Tables<'a> {
     pub placements: &'a [(zgui_dom::NodeKey, zgui_dom::side::AnimPlacement)],
 }
 
-/// Whether `style` applies an effect to the whole subtree: an opacity below one, a filter or a
-/// blend mode.
+/// Whether `style` applies an effect to the whole subtree: an opacity below one, a filter, a
+/// blend mode, or a text decoration line propagated to in-flow descendants.
 fn groups_subtree(style: &zgui_css::ComputedStyle) -> bool {
     let effects = style.get_effects();
     effects.opacity < 1.0
         || !effects.filter.0.is_empty()
         || effects.mix_blend_mode != zgui_css::values::effect::MixBlendModeValue::Normal
+        || !style.get_text().text_decoration_line.is_empty()
 }
 
 /// Composes one box against its parent.

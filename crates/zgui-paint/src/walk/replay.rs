@@ -563,6 +563,17 @@ impl PaintCache {
         if record.clip_hash != scene.clips.content_hash(painted.clip) {
             return Reuse::Encode;
         }
+        // A line chunk bakes resolved colours from `scene.text_paints` into its glyph sprites.
+        // If any slot the chunk read was rewritten in place (for example a nested inline `<span>`
+        // or pseudo-element whose enclosing line box kept the same `PaintStyleRef`), re-encode it.
+        if !record
+            .prims
+            .text_paints
+            .iter()
+            .all(|&(slot, rev)| scene.text_paints.revision(slot) == rev)
+        {
+            return Reuse::Encode;
+        }
         let offset = Size::new(
             DevicePx(fragment.border_box.origin.x.0 - record.border_box.origin.x.0),
             DevicePx(fragment.border_box.origin.y.0 - record.border_box.origin.y.0),
