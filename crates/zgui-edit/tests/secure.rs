@@ -49,7 +49,7 @@ impl Secret {
     /// Writes what a response changed into the document.
     fn run(&mut self, act: impl FnOnce(&mut Editor) -> zgui_edit::Response) -> zgui_edit::Response {
         let response = act(&mut self.editor);
-        if let Some(splice) = &response.splice {
+        if let Some(zgui_edit::editor::Edit { splice, .. }) = &response.edit {
             let projection = &mut self.projection;
             let buffer = self.editor.buffer();
             self.document
@@ -174,10 +174,7 @@ fn copy_and_cut_give_no_text_and_remove_nothing() {
     let cut = secret.run(|editor| editor.apply(Command::Cut));
     assert!(cut.handled);
     assert_eq!(cut.clipboard, None);
-    assert_eq!(
-        cut.splice, None,
-        "a cut that copies nothing deletes nothing"
-    );
+    assert_eq!(cut.edit, None, "a cut that copies nothing deletes nothing");
     assert_eq!(secret.editor.text(), "hunter2");
     assert_eq!(secret.editor.exportable_text(), None);
 

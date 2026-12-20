@@ -98,7 +98,7 @@ impl Textarea {
         let at = self.editor.buffer().start_of(middle) + 2;
         self.editor.set_selection(Selection::caret(at));
         let response = self.editor.apply(Command::Insert(text.to_owned()));
-        let splice = response.splice.expect("typing changed the text");
+        let splice = response.edit.expect("typing changed the text").splice;
         assert_eq!(splice.removed, middle..middle + 1, "one paragraph changed");
         let projection = &mut self.projection;
         let buffer = self.editor.buffer();
