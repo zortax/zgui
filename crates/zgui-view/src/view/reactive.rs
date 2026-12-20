@@ -39,6 +39,16 @@ pub struct ReactiveState<S> {
     content: Content<S>,
     /// The scope everything under this hole belongs to.
     owner: Owner,
+    /// Shared scope for `source()` and the built/rebuilt view in a `RenderEffect`-backed hole.
+    ///
+    /// `RenderEffect::new` allocates its own child owner beneath `owner`; running `source()`
+    /// directly inside that effect owner while passing `owner` to `view.build`/`view.rebuild`
+    /// makes `provide_context` calls inside `source()` land on a sibling owner invisible to
+    /// `Scoped` children built from the returned view. Keeping a stable `content_owner` (a child
+    /// of `owner`) lets `source()` and `view.build`/`view.rebuild` share the exact same scope
+    /// across initial builds, reactive updates, and `restart`s, while still cleaning up on every
+    /// run and synchronously on `unmount`.
+    content_owner: Option<Owner>,
     /// The sink or effect that keeps the content up to date. Dropping it stops the hole updating.
     updater: Option<Updater>,
 }
@@ -76,14 +86,17 @@ impl<S: Anchor> ReactiveState<S> {
             return Self {
                 content: Content::InPlace(content),
                 owner,
+                content_owner: None,
                 updater: Some(Updater::Sink(sink)),
             };
         }
+        let content_owner = owner.child();
         let hole = Rc::new(RefCell::new(Hole::new(cx.dom())));
-        let effect = in_hole(source, Rc::clone(&hole), scoped);
+        let effect = in_hole(source, Rc::clone(&hole), scoped, content_owner.clone());
         Self {
             content: Content::Hole(hole),
             owner,
+            content_owner: Some(content_owner),
             updater: Some(Updater::Effect(effect)),
         }
     }
@@ -104,7 +117,13 @@ impl<S: Anchor> ReactiveState<S> {
             Content::InPlace(content) => {
                 Updater::Sink(in_place(source, Rc::clone(content), scoped))
             }
-            Content::Hole(hole) => Updater::Effect(in_hole(source, Rc::clone(hole), scoped)),
+            Content::Hole(hole) => {
+                let content_owner = self
+                    .content_owner
+                    .get_or_insert_with(|| self.owner.child())
+                    .clone();
+                Updater::Effect(in_hole(source, Rc::clone(hole), scoped, content_owner))
+            }
         });
     }
 }
@@ -112,28 +131,35 @@ impl<S: Anchor> ReactiveState<S> {
 /// The effect that fills `hole` from `source`, in the scope of `scoped`.
 ///
 /// A run builds the content if the hole is empty, and rebuilds the content that is there otherwise.
+/// Both `source()` and the build/rebuild of the returned view execute under `content_owner` so
+/// contexts provided inside `source()` are visible to `Scoped` children and other views built from
+/// its return value.
 fn in_hole<V, S>(
     mut source: impl FnMut() -> V + 'static,
     hole: Rc<RefCell<Hole<S>>>,
     scoped: BuildCxOwned,
+    content_owner: Owner,
 ) -> RenderEffect<()>
 where
     V: IntoView,
     V::Output: View<State = S>,
     S: Anchor,
 {
+    let content_scoped = scoped.with_owner(content_owner.clone());
     scoped.owner().clone().with(|| {
         RenderEffect::new(move |_| {
-            let view = source().into_view();
-            let mut cx = scoped.cx();
-            let mut hole = hole.borrow_mut();
-            match hole.content_mut() {
-                Some(existing) => view.rebuild(existing, &mut cx),
-                None => {
-                    let built = view.build(&mut cx);
-                    hole.set(scoped.dom(), Some(built));
+            content_owner.with_cleanup(|| {
+                let view = source().into_view();
+                let mut cx = content_scoped.cx();
+                let mut hole = hole.borrow_mut();
+                match hole.content_mut() {
+                    Some(existing) => view.rebuild(existing, &mut cx),
+                    None => {
+                        let built = view.build(&mut cx);
+                        hole.set(content_scoped.dom(), Some(built));
+                    }
                 }
-            }
+            });
         })
     })
 }
@@ -490,6 +516,60 @@ mod tests {
         assert_eq!(f.text(), "x|", "the content lands where the marker is");
 
         state.unmount(&f.dom);
+        f.window.unmount();
+    }
+
+    #[test]
+    fn context_provided_inside_a_hole_closure_reaches_scoped_children_and_cleans_up() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use zgui_reactive::{on_cleanup_local, provide_local_context, use_local_context};
+
+        use crate::view::scope::Scoped;
+
+        #[derive(Clone)]
+        struct HoleCtx(Rc<i32>);
+
+        let f = Fixture::new();
+        let version = f.window.with(|| RwSignal::new(1_i32));
+        let cleaned = Rc::new(Cell::new(0_usize));
+        let make_closure = |sig: RwSignal<i32>, cleaned: Rc<Cell<usize>>| {
+            move || {
+                let v = sig.get();
+                let flag = Rc::clone(&cleaned);
+                on_cleanup_local(move || flag.set(flag.get() + 1));
+                provide_local_context(HoleCtx(Rc::new(v)));
+                Scoped::new(move || {
+                    use_local_context::<HoleCtx>()
+                        .map(|c| c.0.to_string())
+                        .unwrap_or_else(|| "none".to_owned())
+                })
+            }
+        };
+
+        let mut state = f
+            .window
+            .with(|| make_closure(version, Rc::clone(&cleaned)).build(&mut f.cx()));
+        state.mount(&f.dom, f.root, None);
+        assert_eq!(f.text(), "1");
+        assert_eq!(cleaned.get(), 0);
+
+        // Reactive update cleans previous run and exposes updated context.
+        version.set(2);
+        flush();
+        assert_eq!(f.text(), "2");
+        assert_eq!(cleaned.get(), 1);
+
+        // Restart with a new closure keeps the shared content scope.
+        let version2 = f.window.with(|| RwSignal::new(30_i32));
+        f.window
+            .with(|| make_closure(version2, Rc::clone(&cleaned)).rebuild(&mut state, &mut f.cx()));
+        assert_eq!(f.text(), "30");
+        assert_eq!(cleaned.get(), 2);
+
+        // Unmount cleans content_owner synchronously before returning.
+        state.unmount(&f.dom);
+        assert_eq!(cleaned.get(), 3);
         f.window.unmount();
     }
 }
