@@ -110,3 +110,17 @@ fn a_node_identity_survives_the_trip_through_a_bare_integer() {
     let node = dom.create_element(ElementName::new("box"));
     assert_eq!(NodeId::from_u64(node.as_u64()), Some(node));
 }
+
+#[test]
+fn children_lists_direct_children_in_sibling_order_through_dom_handle() {
+    let dom = DomHandle::new(StubDom::new(DocumentId::FIRST));
+    let parent = dom.create_element(ElementName::new("column"));
+    let first = dom.create_element(ElementName::new("row"));
+    let second = dom.create_text("tail");
+    dom.insert(parent, second, None);
+    dom.insert(parent, first, Some(second));
+
+    assert_eq!(dom.children(parent), vec![first, second]);
+    dom.detach(first);
+    assert_eq!(dom.children(parent), vec![second]);
+}

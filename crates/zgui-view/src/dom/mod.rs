@@ -91,6 +91,9 @@ pub trait Dom {
     /// The node `node` currently sits under.
     fn parent(&self, node: NodeId) -> Option<NodeId>;
 
+    /// The direct children of `node`, in sibling order.
+    fn children(&self, node: NodeId) -> Vec<NodeId>;
+
     /// Whether `node` still exists in this tree.
     ///
     /// A detached node exists until the tree drops it. A handle that outlives its node asks this
