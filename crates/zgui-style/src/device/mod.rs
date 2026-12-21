@@ -2,7 +2,7 @@
 //!
 //! # Why this is a phase and not a setter
 //!
-//! Replacing the device is three separate invalidations wearing one name, and each of them reaches
+//! Updating the device is three separate invalidations wearing one name, and each of them reaches
 //! the document by a different route. Getting any of them wrong is silent.
 //!
 //! * **Media queries.** Which rules apply can change, and nothing about that is recorded on any
@@ -11,12 +11,14 @@
 //!   be false and the whole mechanism inert.
 //! * **Viewport units.** `50vw` resolves at computed-value time, so no amount of relaying out
 //!   fixes a stale one; the elements that read a viewport unit have to cascade again. Whether any
-//!   did is a flag on the device that answered the question, which is why it is read off the
-//!   *outgoing* device: a replacement starts with the flag clear, so reading it afterwards always
-//!   answers "no" and the branch never runs. Which elements did is a registry the cascade fills,
-//!   so the cost of a size change grows with the number of readers.
+//!   did is a flag on the device that is preserved across in-place updates (rebuilding a fresh
+//!   device would clear it and leave viewport units stale on a later resize). Which elements did
+//!   is a registry the cascade fills, so the cost of a size change grows with the number of
+//!   readers.
 //! * **Geometry.** A size change relays the document out from the root; a pixel-ratio change
-//!   relays every box out, because they are all snapped to a different grid.
+//!   recascades the document (so DPR-snapped computed values like `border-width` and
+//!   `outline-width` re-resolve against the new ratio) and relays every box out, because they are
+//!   all snapped to a different grid.
 //!
 //! | Module | Contents |
 //! |---|---|
@@ -30,14 +32,11 @@ pub mod color_scheme;
 pub mod metrics;
 pub mod viewport;
 
-use std::sync::Arc;
-
 use style::shared_lock::SharedRwLock;
 use style::stylist::Stylist;
 use zgui_bits::Dirty;
 use zgui_dom::Document;
 use zgui_dom::dirty::propagate;
-use zgui_text::FontMetricsSource;
 
 pub use crate::device::color_scheme::ColorScheme;
 pub use crate::device::metrics::MetricsAdapter;
@@ -46,18 +45,18 @@ pub use crate::device::viewport::Viewport;
 use crate::engine::guards;
 use crate::sheets::origin::OriginMask;
 
-/// What replacing the device did.
+/// What updating the device did.
 ///
 /// Every field is an answer a later stage or a test asks for; nothing here is a summary of the
 /// others. In particular an empty [`origins`](DeviceEpoch::origins) with `changed` set is the
 /// ordinary case: a resize that crosses no media-query boundary disturbs no rules at all.
 #[derive(Clone, Default, Debug)]
 pub struct DeviceEpoch {
-    /// Whether the surface moved at all, and therefore whether a device was built.
+    /// Whether the surface moved at all, and therefore whether the device was updated.
     pub changed: bool,
     /// The cascade origins whose media queries may now answer differently.
     pub origins: OriginMask,
-    /// Whether the outgoing device had ever resolved a viewport unit.
+    /// Whether the device had ever resolved a viewport unit.
     pub viewport_units: bool,
     /// How many filed viewport-unit readers the probe examined.
     ///
@@ -72,7 +71,7 @@ pub struct DeviceEpoch {
     pub relaid_out: usize,
 }
 
-/// Replaces the device with one built for `next`, and invalidates what that change invalidates.
+/// Updates the device in place for `next`, and invalidates what that change invalidates.
 ///
 /// Does nothing at all when the surface has not moved, which is every frame but the few that
 /// follow a resize, a monitor change or a theme flip.
@@ -81,7 +80,6 @@ pub(crate) fn epoch(
     lock: &SharedRwLock,
     document: &mut Document,
     readers: &mut viewport::UnitReaders,
-    metrics: &Arc<dyn FontMetricsSource>,
     previous: Viewport,
     next: Viewport,
 ) -> DeviceEpoch {
@@ -90,14 +88,14 @@ pub(crate) fn epoch(
         return DeviceEpoch::default();
     }
 
-    // Read before the replacement, off the device that answered the questions. The device built
-    // below starts with every "was this ever read" flag clear, so asking it instead always answers
-    // no and the viewport-unit branch never runs at all.
+    // Mutate the existing Device in place so root font/line-height metrics and unit-usage flags
+    // (including `used_viewport_size`) survive across viewport, scale, and color-scheme epochs.
+    build::update(stylist.device_mut(), next);
     let viewport_units = stylist.device().used_viewport_size();
-
-    let device = build::build(next, metrics);
-    let origins = guards::with_guards(lock, |guards| stylist.set_device(device, guards));
-    // Setting the device does not by itself re-match anything: the origins it reports are the ones
+    let origins = guards::with_guards(lock, |guards| {
+        stylist.media_features_change_changed_style(guards, stylist.device())
+    });
+    // Updating the device does not by itself re-match anything: the origins it reports are the ones
     // whose media queries may answer differently, and telling the rule set they are dirty is what
     // makes the next restyle re-collect their rules. An *empty* answer is the ordinary case — a
     // resize that crosses no query boundary — and it is passed on only when it is non-empty,
@@ -114,6 +112,10 @@ pub(crate) fn epoch(
     };
 
     let relaid_out = if change.scale {
+        // Fractional `border-*-width`, `outline-width`, and `column-rule-width` snap to device
+        // pixels at cascade time (`BorderSideWidth::to_computed_value`), so a DPR change must
+        // recascade even when no media query boundary was crossed.
+        crate::engine::restyle::mark_root_for_recascade(document);
         viewport::relayout_everything(document)
     } else if change.size {
         match document.root_index() {
