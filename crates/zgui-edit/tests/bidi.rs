@@ -68,7 +68,11 @@ fn style() -> TextStyle {
 
 /// The line map of [`BIDI`] laid out in one base direction.
 fn laid_out(direction: Direction) -> LineMap {
-    let text = BIDI;
+    layout_text(BIDI, direction)
+}
+
+/// Shapes a paragraph in the given base direction.
+fn layout_text(text: &str, direction: Direction) -> LineMap {
     let mut map = TextMap::new();
     map.push(0..text.len(), 0, 0);
     let runs = vec![StyledRun {
@@ -101,6 +105,30 @@ fn laid_out(direction: Direction) -> LineMap {
 /// A point in the paragraph's own space.
 fn at(x: f32, y: f32) -> Point<CssPx, Css> {
     Point::new(CssPx(x), CssPx(y))
+}
+
+#[test]
+fn a_hit_on_an_empty_line_lands_before_its_break() {
+    for direction in [Direction::LeftToRight, Direction::RightToLeft] {
+        let map = layout_text("abc\n\ndef", direction);
+        let line = &map.lines()[1].geometry;
+        let y = line.top.0 + line.height.0 / 2.0;
+        for x in [-10.0, line.offset.0, 610.0] {
+            let hit = map.hit(at(x, y)).expect("the empty line is reachable");
+            assert_eq!(hit.offset, 4);
+            assert_eq!(hit.affinity, Affinity::Downstream);
+            let caret = map.caret(hit.offset, hit.affinity).expect("a caret");
+            assert_eq!(caret.line, 1);
+        }
+    }
+}
+
+#[test]
+fn a_zero_width_space_does_not_take_a_margin_hit_from_the_first_letter() {
+    let map = layout_text("\u{200b}abc", Direction::LeftToRight);
+    let hit = map.hit(at(-10.0, 1.0)).expect("a hit in the left margin");
+    assert_eq!(hit.offset, '\u{200b}'.len_utf8());
+    assert_eq!(hit.affinity, Affinity::Downstream);
 }
 
 #[test]
