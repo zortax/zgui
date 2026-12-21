@@ -225,6 +225,7 @@ impl Window {
             match event {
                 SurfaceEvent::Pointer { action, event, .. } => {
                     if overlay
+                        && event.kind.can_hover()
                         && matches!(
                             action,
                             zgui_vocab::PointerAction::Moved | zgui_vocab::PointerAction::Left
@@ -348,7 +349,7 @@ impl Window {
             && !held
             && let Some(default) = default
         {
-            self.carry_out_default(default, modifiers, Self::button_of(event), timestamp, event);
+            self.carry_out_default(default, modifiers, timestamp, event);
         }
         if !defaulted
             && let SurfaceEvent::Wheel {
@@ -727,20 +728,11 @@ impl Window {
         }
     }
 
-    /// The button one surface event names, when it names one.
-    fn button_of(event: &SurfaceEvent) -> Option<zgui_vocab::PointerButton> {
-        match event {
-            SurfaceEvent::Pointer { event, .. } => event.button,
-            _ => None,
-        }
-    }
-
     /// Carries out the framework's own behaviour for one event, when no handler refused it.
     fn carry_out_default(
         &mut self,
         default: zgui_input::FrameworkDefault,
         modifiers: Modifiers,
-        button: Option<zgui_vocab::PointerButton>,
         timestamp: Timestamp,
         event: &SurfaceEvent,
     ) {
@@ -748,32 +740,32 @@ impl Window {
         match default {
             FrameworkDefault::Focus { node, source } => self.move_focus(node, source, timestamp),
             FrameworkDefault::Activate(node) => {
-                self.synthesize_pointer(
-                    zgui_view_dom::id::to_view(node),
-                    EventKind::Click,
-                    modifiers,
-                    button,
-                    timestamp,
-                );
-                // A second press of the pointer on the same element, soon and near, is a double
-                // click as well. A key that activates starts the count again.
-                let double = match event {
+                // A lifted finger is already off the surface. Both clicks belong to the
+                // release, even when a mouse is hovering somewhere else.
+                let (pointer, double) = match event {
                     SurfaceEvent::Pointer {
                         event: pointer,
                         timestamp: sent,
                         ..
-                    } => self.clicks.note(node, *sent, pointer.position),
+                    } => (*pointer, self.clicks.note(node, *sent, pointer.position)),
                     _ => {
                         self.clicks.forget();
-                        false
+                        (self.pointer_now(), false)
                     }
                 };
+                self.dispatch_with(
+                    node,
+                    EventKind::Click,
+                    Payload::Pointer(pointer),
+                    modifiers,
+                    timestamp,
+                );
                 if double {
-                    self.synthesize_pointer(
-                        zgui_view_dom::id::to_view(node),
+                    self.dispatch_with(
+                        node,
                         EventKind::DoubleClick,
+                        Payload::Pointer(pointer),
                         modifiers,
-                        button,
                         timestamp,
                     );
                 }
@@ -1156,45 +1148,9 @@ impl Window {
         event: EventKind,
         timestamp: Timestamp,
     ) {
-        self.synthesize_pointer(node, event, Modifiers::NONE, None, timestamp);
-    }
-
-    /// The same, with the modifiers and the button of the interaction that asked for it.
-    ///
-    /// An activation carries what the release carried, so a handler reads the same control and
-    /// shift state off a click as off the press behind it.
-    pub(crate) fn synthesize_pointer(
-        &mut self,
-        node: zgui_view::NodeId,
-        event: EventKind,
-        modifiers: Modifiers,
-        button: Option<zgui_vocab::PointerButton>,
-        timestamp: Timestamp,
-    ) {
-        let Some(key) = zgui_view_dom::id::to_document(node) else {
-            return;
-        };
-        // A synthesised activation is a pointer event at wherever the pointer is, because that is
-        // what a handler reads off it. With no pointer on the surface it is at the origin.
-        let position = self
-            .router
-            .pointers()
-            .all()
-            .next()
-            .map(|(_, point)| {
-                zgui_geom::Point::new(
-                    zgui_geom::CssPx(point.x.0 / self.scale),
-                    zgui_geom::CssPx(point.y.0 / self.scale),
-                )
-            })
-            .unwrap_or(zgui_geom::Point::new(
-                zgui_geom::CssPx(0.0),
-                zgui_geom::CssPx(0.0),
-            ));
-        let mut pointer = zgui_vocab::PointerEvent::mouse(position);
-        pointer.button = button;
-        let payload = Payload::Pointer(pointer);
-        self.dispatch_with(key, event, payload, modifiers, timestamp);
+        if let Some(key) = zgui_view_dom::id::to_document(node) {
+            self.dispatch_synthetic(key, event, Payload::Pointer(self.pointer_now()), timestamp);
+        }
     }
 
     /// Dispatches an event this process produced, down the path a real one would have taken.

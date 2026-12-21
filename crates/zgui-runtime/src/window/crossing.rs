@@ -75,22 +75,12 @@ impl Window {
     /// moving over stationary content, and a handler reads the same field off either. So the
     /// position is the one the router last saw, in the units a handler is given.
     pub(crate) fn pointer_now(&self) -> PointerEvent {
-        let position = self
-            .router
-            .pointers()
-            .all()
-            .next()
-            .map(|(_, point)| {
-                zgui_geom::Point::new(
-                    zgui_geom::CssPx(point.x.0 / self.scale),
-                    zgui_geom::CssPx(point.y.0 / self.scale),
-                )
-            })
-            .unwrap_or(zgui_geom::Point::new(
+        self.router.hover_pointer().unwrap_or_else(|| {
+            PointerEvent::mouse(zgui_geom::Point::new(
                 zgui_geom::CssPx(0.0),
                 zgui_geom::CssPx(0.0),
-            ));
-        PointerEvent::mouse(position)
+            ))
+        })
     }
 
     /// Tells every element that has crossed a boundary since it was last asked.

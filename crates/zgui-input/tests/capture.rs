@@ -191,3 +191,57 @@ fn a_re_test_under_a_captured_pointer_hovers_the_element_holding_it() {
         "the element under the pointer is not lit while another holds the pointer"
     );
 }
+
+#[test]
+fn a_re_test_follows_the_last_mouse_or_pen_even_after_a_tap() {
+    use zgui_geom::CssPx;
+    use zgui_vocab::{Modifiers, PointerEvent, PointerKind, Timestamp};
+
+    let fixture = slider();
+    let filter = fixture.filter();
+    let world = fixture.world(&filter);
+    let mut router = zgui_input::Router::new();
+    let finger = PointerEvent {
+        id: PointerId::new(1),
+        kind: PointerKind::Touch,
+        ..PointerEvent::mouse(Point::new(CssPx(10.0), CssPx(10.0)))
+    };
+    let mouse = PointerEvent::mouse(Point::new(CssPx(10.0), CssPx(80.0)));
+    let route = |router: &mut zgui_input::Router, action, event: &PointerEvent| {
+        router
+            .pointer(&world, action, event, Modifiers::NONE, Timestamp::ORIGIN)
+            .hover
+    };
+
+    // Tap the thumb, move the mouse over the box, then change layout with the mouse still.
+    assert!(route(&mut router, PointerAction::Pressed, &finger).is_empty());
+    assert!(route(&mut router, PointerAction::Released, &finger).is_empty());
+    assert!(router.pointers().position_of(finger.id).is_none());
+    route(&mut router, PointerAction::Moved, &mouse);
+    assert!(router.rehit(&world).is_empty());
+
+    // A held or cancelled touch leaves the mouse in charge too.
+    assert!(route(&mut router, PointerAction::Pressed, &finger).is_empty());
+    assert!(router.pointers().position_of(finger.id).is_some());
+    assert!(router.rehit(&world).is_empty());
+    assert!(route(&mut router, PointerAction::Cancelled, &finger).is_empty());
+    assert_eq!(
+        router.interaction().hover.target(),
+        Some(fixture.key("box"))
+    );
+
+    // A pen can take over. Its departure after the mouse moves must not clear hover.
+    let pen = PointerEvent {
+        kind: PointerKind::Pen,
+        ..finger
+    };
+    route(&mut router, PointerAction::Moved, &pen);
+    assert_eq!(
+        router.interaction().hover.target(),
+        Some(fixture.key("control"))
+    );
+    assert!(router.rehit(&world).is_empty());
+    route(&mut router, PointerAction::Moved, &mouse);
+    assert!(route(&mut router, PointerAction::Left, &pen).is_empty());
+    assert_eq!(router.hover_pointer(), Some(mouse));
+}

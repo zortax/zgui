@@ -9,9 +9,8 @@ use crate::state::within::{Moved, move_bit};
 
 /// Which elements are hovered, and the writes that keep that true.
 ///
-/// One of these per pointer that can hover. A finger cannot hover — it is either touching or it is
-/// not there — so a touch interaction leaves this empty and a control whose only affordance
-/// appears on hover is, correctly, unreachable by touch rather than permanently hovered.
+/// The router tracks one path per window, driven by the most recent mouse or pen.
+/// A touch can press an element without changing this path.
 #[derive(Clone, Debug, Default)]
 pub struct Hover {
     /// The path currently carrying the bit, root first.

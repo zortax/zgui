@@ -83,3 +83,46 @@ fn a_late_or_distant_second_click_is_no_double_click() {
     assert_eq!(clicks.get(), 3);
     assert_eq!(doubles.get(), 0);
 }
+
+#[test]
+fn touch_clicks_carry_the_release_even_with_a_mouse_on_the_surface() {
+    use zgui_vocab::{PointerButton, PointerId, PointerKind};
+
+    let click = Rc::new(Cell::new(None));
+    let double = Rc::new(Cell::new(None));
+    let (clicked, doubled) = (Rc::clone(&click), Rc::clone(&double));
+    let mut app = support::app(CSS, move |cx: &mut BuildCx<'_>| {
+        let clicked = Rc::clone(&clicked);
+        let doubled = Rc::clone(&doubled);
+        Box::new(
+            zgui_elements::column()
+                .on(zgui_view::events::CLICK, move |ev| clicked.set(Some(**ev)))
+                .on(zgui_view::events::DOUBLE_CLICK, move |ev| {
+                    doubled.set(Some(**ev))
+                })
+                .into_view()
+                .build(cx),
+        )
+    });
+    app.settle(4);
+    app.deliver_to_first(pointer(PointerAction::Moved, 20.0, Duration::ZERO));
+    for id in 1..=2 {
+        let finger = PointerEvent {
+            id: PointerId::new(id),
+            kind: PointerKind::Touch,
+            ..PointerEvent::mouse(Point::new(CssPx(200.0), CssPx(150.0)))
+                .with_button(PointerButton::Primary)
+        };
+        for action in [PointerAction::Pressed, PointerAction::Released] {
+            app.deliver_to_first(SurfaceEvent::Pointer {
+                action,
+                event: finger,
+                modifiers: Modifiers::NONE,
+                timestamp: Timestamp::ORIGIN + Duration::from_millis(100 * id),
+            });
+        }
+        app.settle(2);
+        assert_eq!(click.take(), Some(finger));
+        assert_eq!(double.take(), (id == 2).then_some(finger));
+    }
+}
