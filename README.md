@@ -301,7 +301,7 @@ extra machinery.
 <details>
 <summary><strong>GPUI</strong>: explicit entities and caching, coarse CPU-side updates</summary>
 
-[GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) is Zed's hybrid immediate and
+[GPUI](https://github.com/zed-industries/gpui) is Zed's hybrid immediate and
 retained UI framework. State lives in framework-owned `Entity<T>` values and is accessed through
 explicit application, window and entity contexts.
 
@@ -311,7 +311,7 @@ explicit application, window and entity contexts.
   hatch is independent of the coarse entity notification model.
 - **Fine-grained reactivity:** entity notification is explicit and is not derived from signal
   reads. GPUI can rerender an entity-backed view subtree, and
-  [`cached(style)`](https://github.com/zed-industries/zed/blob/main/crates/gpui/src/view.rs) adds
+  [`cached(style)`](https://github.com/zed-industries/gpui/blob/main/crates/gpui/src/view.rs) adds
   a stronger boundary: it recycles that view's layout and paint until the entity is notified or its
   bounds, mask or text style change. Unchanged cached siblings are reused. The application must
   choose the entity and cache boundaries, and a cached view needs a definite size from outside.
