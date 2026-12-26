@@ -10,7 +10,7 @@ use zgui_interned::Ident;
 use zgui_text::kurbo::Shape;
 use zgui_text::{
     AtlasGlyph, FaceId, FaceQuery, FontSource, GlyphFormat, GlyphImage, GlyphKey, GlyphRaster,
-    OutlineKey, ParagraphShaper, RasterStyle, SubpixelOffset,
+    OutlineKey, ParagraphShaper, RasterStyle, SYNTHETIC_BOLD_RATIO, SubpixelOffset,
 };
 use zgui_text_parley::{Controls, FontSystem, FontSystemOptions, Rasteriser};
 use zgui_text_style::{Direction, FamilyName, FontFamilyList, TextStyle};
@@ -458,6 +458,28 @@ fn variable_run(fonts: &Arc<FontSystem>, weight: f32) -> zgui_text::ShapedRunOwn
 /// The pixels a glyph covers, summed.
 fn ink(image: &GlyphImage) -> u64 {
     image.bytes.iter().map(|byte| u64::from(*byte)).sum()
+}
+
+/// A synthesised bold adds ink to a glyph of several contours.
+///
+/// The bar and the cross of `±` are separate contours, and the outline has to grow around both.
+#[test]
+fn a_synthetic_bold_thickens_a_glyph_of_several_contours() {
+    let (fonts, face, glyph) = first_glyph("±");
+    let raster = Rasteriser::new(fonts);
+    for size in [16.0, 32.0, 64.0] {
+        let regular = GlyphKey::new(face, glyph, size, SubpixelOffset(0), RasterStyle::Grayscale);
+        let bold = GlyphKey {
+            synthetic_bold_bits: (SYNTHETIC_BOLD_RATIO * size).to_bits(),
+            ..regular
+        };
+        let regular = ink(&raster.raster(&regular).expect("a tile"));
+        let bold = ink(&raster.raster(&bold).expect("a tile"));
+        assert!(
+            bold > regular,
+            "at {size} px the bold glyph has less ink than the regular one: {bold} against {regular}"
+        );
+    }
 }
 
 /// A variable face draws each weight at its own point on the `wght` axis: the runs name two
