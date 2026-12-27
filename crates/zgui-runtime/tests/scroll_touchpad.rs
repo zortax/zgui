@@ -10,6 +10,7 @@ use std::time::Duration;
 use zgui_dom::NodeKey;
 use zgui_geom::{Css, CssPx, Point, Size};
 use zgui_platform::SurfaceEvent;
+use zgui_platform::scroll::{Inertia, ScrollSettings};
 use zgui_platform_headless::{Harness, Headless};
 use zgui_runtime::Runtime;
 use zgui_vocab::{Modifiers, ScrollDelta, ScrollPhase, Timestamp, WheelEvent};
@@ -52,17 +53,22 @@ struct Pad {
 impl Pad {
     /// A window with `rows` rows in one port, styled by `css`.
     fn new(css: &str, rows: usize) -> Self {
-        Self::build(css, rows, false)
+        Self::build(css, rows, false, Inertia::Framework)
+    }
+
+    /// The same, on a platform that sends its own momentum after the lift.
+    fn with_platform_momentum(css: &str, rows: usize) -> Self {
+        Self::build(css, rows, false, Inertia::Platform)
     }
 
     /// The same, with the port followed by a tall block in the root.
     fn nested(rows: usize) -> Self {
-        Self::build(NESTED, rows, true)
+        Self::build(NESTED, rows, true, Inertia::Framework)
     }
 
-    fn build(css: &str, rows: usize, tall: bool) -> Self {
+    fn build(css: &str, rows: usize, tall: bool, inertia: Inertia) -> Self {
         let mut harness = support::app_with_text_on(
-            Headless::new(),
+            Headless::new().with_scroll_settings(ScrollSettings::desktop().with_inertia(inertia)),
             css,
             move |cx: &mut zgui_view::BuildCx<'_>| {
                 use zgui_view::{IntoView, View};
@@ -328,7 +334,7 @@ fn the_end_of_a_gesture_over_nothing_that_scrolls_still_lets_go() {
 
 #[test]
 fn momentum_that_reaches_the_end_bounces_once_and_the_rest_is_dropped() {
-    let mut pad = Pad::new(LIST, 10);
+    let mut pad = Pad::with_platform_momentum(LIST, 10);
     let port = pad.port();
     // The list scrolls 80 pixels. A flick downwards, then the platform's momentum.
     pad.drag(&[(0.0, 10.0), (0.0, 10.0)]);
@@ -356,7 +362,7 @@ fn momentum_that_reaches_the_end_bounces_once_and_the_rest_is_dropped() {
 
 #[test]
 fn momentum_after_a_lift_with_the_edge_stretched_is_dropped() {
-    let mut pad = Pad::new(LIST, 10);
+    let mut pad = Pad::with_platform_momentum(LIST, 10);
     let port = pad.port();
     pad.drag(&[(0.0, -60.0)]);
     pad.lift();
@@ -371,4 +377,67 @@ fn momentum_after_a_lift_with_the_edge_stretched_is_dropped() {
     pad.send(0.0, 0.0, ScrollPhase::Ended);
     pad.run(40);
     assert!(pad.settled());
+}
+
+#[test]
+fn a_flick_keeps_the_content_moving_after_the_fingers_lift() {
+    let mut pad = Pad::new(LIST, 200);
+    let port = pad.port();
+    pad.drag(&[(0.0, 20.0); 5]);
+    let lifted_at = pad.offset_of(port).y.0;
+    pad.lift();
+    let mut seen = vec![lifted_at];
+    for _ in 0..120 {
+        pad.run(1);
+        seen.push(pad.offset_of(port).y.0);
+    }
+    assert!(
+        seen.last().is_some_and(|end| *end > lifted_at + 100.0),
+        "the content stopped when the fingers lifted: {seen:?}"
+    );
+    assert!(
+        seen.windows(2).all(|pair| pair[1] >= pair[0]),
+        "the content did not keep its direction: {seen:?}"
+    );
+    assert!(
+        !pad.window().scroll().borrow().is_animating(),
+        "the flick never stopped"
+    );
+}
+
+#[test]
+fn fingers_that_rest_before_they_lift_carry_nothing_on() {
+    let mut pad = Pad::new(LIST, 200);
+    let port = pad.port();
+    pad.drag(&[(0.0, 20.0); 5]);
+    pad.stamp += Duration::from_millis(300);
+    pad.lift();
+    let lifted_at = pad.offset_of(port).y.0;
+    pad.run(10);
+    assert_eq!(pad.offset_of(port).y.0, lifted_at);
+}
+
+#[test]
+fn a_platform_that_sends_its_own_momentum_gets_no_second_one() {
+    let mut pad = Pad::with_platform_momentum(LIST, 200);
+    let port = pad.port();
+    pad.drag(&[(0.0, 20.0); 5]);
+    pad.lift();
+    let lifted_at = pad.offset_of(port).y.0;
+    pad.run(10);
+    assert_eq!(pad.offset_of(port).y.0, lifted_at);
+}
+
+#[test]
+fn fingers_that_come_down_again_catch_the_flick() {
+    let mut pad = Pad::new(LIST, 200);
+    let port = pad.port();
+    pad.drag(&[(0.0, 20.0); 5]);
+    pad.lift();
+    pad.run(3);
+    pad.send(0.0, 0.0, ScrollPhase::Started);
+    let caught_at = pad.offset_of(port).y.0;
+    pad.run(10);
+    assert_eq!(pad.offset_of(port).y.0, caught_at);
+    pad.lift();
 }

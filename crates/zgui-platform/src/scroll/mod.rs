@@ -17,7 +17,8 @@
 //! | [`direction`] | whether the framework must apply the person's preference or the desktop already did |
 //! | [`motion`] | whether a detent arrives whole or as a stream the platform is already animating |
 //! | [`elastic`] | whether an edge follows a pull past the end, and for which inputs |
-//! | [`settings`] | the four answers together, as one value a backend hands over |
+//! | [`inertia`] | whether a gesture keeps moving after the fingers lift, and who moves it |
+//! | [`settings`] | the five answers together, as one value a backend hands over |
 //!
 //! # The sign convention
 //!
@@ -35,10 +36,12 @@
 
 pub mod direction;
 pub mod elastic;
+pub mod inertia;
 pub mod motion;
 pub mod settings;
 
 pub use crate::scroll::direction::ScrollDirection;
 pub use crate::scroll::elastic::Elastic;
+pub use crate::scroll::inertia::Inertia;
 pub use crate::scroll::motion::WheelMotion;
 pub use crate::scroll::settings::ScrollSettings;

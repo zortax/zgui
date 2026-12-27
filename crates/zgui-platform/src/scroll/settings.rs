@@ -2,6 +2,7 @@
 
 use crate::scroll::direction::ScrollDirection;
 use crate::scroll::elastic::Elastic;
+use crate::scroll::inertia::Inertia;
 use crate::scroll::motion::WheelMotion;
 
 /// What a scroll from this desktop's devices means.
@@ -43,6 +44,8 @@ pub struct ScrollSettings {
     pub wheel: WheelMotion,
     /// Which inputs may drag a container past its own end.
     pub elastic: Elastic,
+    /// Who carries a touchpad gesture on after the fingers lift.
+    pub inertia: Inertia,
 }
 
 impl ScrollSettings {
@@ -58,6 +61,7 @@ impl ScrollSettings {
             direction: ScrollDirection::AsReported,
             wheel: WheelMotion::Discrete,
             elastic: Elastic::Kinetic,
+            inertia: Inertia::Framework,
         }
     }
 
@@ -82,6 +86,12 @@ impl ScrollSettings {
     /// The same with a different answer about which inputs may stretch an edge.
     pub const fn with_elastic(mut self, elastic: Elastic) -> Self {
         self.elastic = elastic;
+        self
+    }
+
+    /// The same with a different answer about who carries a gesture on after the lift.
+    pub const fn with_inertia(mut self, inertia: Inertia) -> Self {
+        self.inertia = inertia;
         self
     }
 

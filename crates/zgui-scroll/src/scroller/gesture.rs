@@ -113,8 +113,18 @@ impl Gesture {
             self.rail = Some(Rail::for_first(delta));
         }
         let along = self.rail.unwrap_or(Rail::Free).along(delta);
-        self.measure(along, at);
+        // A lift reports no movement, and averaging it in would halve the speed it let go at.
+        if !chain::negligible(along) {
+            self.measure(along, at);
+        }
         along
+    }
+
+    /// The speed of the gesture at `at`, if a measurement from its last movement still holds.
+    fn speed_at(&self, at: Duration) -> Option<Size<DevicePx, Device>> {
+        let last = self.last?;
+        let fresh = self.sampled && at.saturating_sub(last).as_secs_f32() <= STALE;
+        fresh.then_some(self.velocity)
     }
 
     /// Updates the speed from `delta`, which arrived at `at`.
@@ -285,6 +295,28 @@ impl Scroller {
             } else {
                 Stage::Spent
             };
+        }
+        returning
+    }
+
+    /// Ends the touch of a gesture at `at`, and carries the latched container on at the speed of
+    /// the gesture.
+    ///
+    /// For a platform that sends no momentum after the lift. A gesture whose fingers rested before
+    /// they lifted carries nothing on, and neither does one that lifted with an edge displaced.
+    /// Momentum that follows anyway is dropped. Returns the containers whose edges now return.
+    pub fn release(&mut self, store: &LayoutStore, at: Duration) -> SmallVec<[NodeKey; 2]> {
+        let returning = self.lift();
+        let Some(gesture) = self.gesture.as_mut() else {
+            return returning;
+        };
+        if gesture.stage != Stage::Lifted {
+            return returning;
+        }
+        gesture.stage = Stage::Spent;
+        let gesture = *gesture;
+        if let (Some(container), Some(speed)) = (gesture.latched, gesture.speed_at(at)) {
+            self.fling(store, container, speed);
         }
         returning
     }
