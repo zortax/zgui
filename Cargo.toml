@@ -51,7 +51,7 @@ cephal = { version = "0.2.0", default-features = false, features = [
 parley = "0.11.0"
 fontique = "0.11.0"
 skrifa = "0.44.0"
-swash = "0.2.10"
+swash = "0.2.11"
 zeno = "0.3.3"
 
 # --- gpu and vector ------------------------------------------------------------------------
