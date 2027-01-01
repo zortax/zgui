@@ -59,12 +59,21 @@ pub struct Edited {
     pub handled: bool,
     /// Where the caret or the selection ended up.
     pub selection: Range<usize>,
-    /// The whole text afterwards, when the event changed it.
+    /// The whole text afterwards and the edit, when the event changed the text.
     ///
     /// `None` when only the caret moved, because that is the difference between an event that
     /// reports a new value and one that reports none: a field announcing an input event for an
     /// arrow key would make every keystroke look like an edit to whatever is listening.
-    pub value: Option<String>,
+    pub changed: Option<Changed>,
+}
+
+/// The text after an edit, and the edit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Changed {
+    /// The whole text afterwards.
+    pub value: String,
+    /// What made the change, where it is, and whether an input method is composing after it.
+    pub edit: zgui_vocab::TextEdit,
 }
 
 impl RecordingDom {
@@ -137,7 +146,10 @@ impl RecordingDom {
             Edited {
                 handled: response.handled,
                 selection: editor.selection().range(),
-                value: response.splice.is_some().then(|| editor.text()),
+                changed: response.edit.map(|edit| Changed {
+                    value: editor.text(),
+                    edit: edit.text,
+                }),
             }
         })
     }

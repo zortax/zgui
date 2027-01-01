@@ -29,7 +29,9 @@ pub use crate::event::payload::pointer::{
 };
 pub use crate::event::payload::scroll::ScrollEvent;
 pub use crate::event::payload::text::TextEvent;
-pub use crate::event::payload::value::{ValueChange, ValueEvent};
+pub use crate::event::payload::value::{
+    Deletion, EditCause, Insertion, TextChange, TextEdit, ValueChange, ValueEvent,
+};
 pub use crate::event::payload::wheel::{ScrollDelta, ScrollPhase, WheelEvent};
 
 /// Which shape of payload an event carries, without the payload itself.

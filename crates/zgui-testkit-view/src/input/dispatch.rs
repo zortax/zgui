@@ -230,12 +230,12 @@ impl<'a> Dispatcher<'a> {
     /// Answers whether the model took the key.
     fn edit(&self, node: NodeId, event: &zgui_vocab::KeyEvent, delivered: &mut Delivered) -> bool {
         let edited = self.dom.type_key(node, event, self.modifiers);
-        if let Some(value) = edited.value {
+        if let Some(changed) = edited.changed {
             self.host.write_selection(node, edited.selection.clone());
             let payload = Payload::Value(zgui_vocab::ValueEvent {
-                value: zgui_vocab::SharedString::from(value),
+                value: zgui_vocab::SharedString::from(changed.value),
                 selection: edited.selection,
-                kind: zgui_vocab::ValueChange::Input,
+                kind: zgui_vocab::ValueChange::Input(changed.edit),
             });
             let announced = self.send_to(node, EventKind::Input, payload);
             delivered.ran.extend(announced.ran);
